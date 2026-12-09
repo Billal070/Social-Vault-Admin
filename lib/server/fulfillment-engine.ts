@@ -322,8 +322,8 @@ export async function processClaimedFulfillmentJob(
 /**
  * Bounded batch fulfillment sweep (Correction #5):
  * Claims jobs 1-by-1 up to bounded maxBatch (default 5, hard cap 10) while respecting
- * a strict wall-clock budget (70% of maxDurationMs, capped cleanly for Vercel compatibility).
- * Leaves any remaining due jobs pending for the next Cron tick or Owner manual sweep.
+ * a strict wall-clock budget (capped cleanly for serverless and future worker compatibility).
+ * Leaves any remaining due jobs pending for Owner manual sweeps or a future background worker.
  */
 export async function runBoundedFulfillmentSweep(options?: {
   workerId?: string;
@@ -342,7 +342,7 @@ export async function runBoundedFulfillmentSweep(options?: {
   const requestedBatch = options?.maxBatch ?? (Number.isFinite(envBatch) ? envBatch : 5);
   const maxBatch = Math.max(1, Math.min(Math.floor(requestedBatch), 10));
   const timeBudgetMs = Math.max(2_000, Math.min(options?.timeBudgetMs ?? 8_000, 40_000));
-  const workerId = options?.workerId ?? 'vercel-cron';
+  const workerId = options?.workerId ?? 'fulfillment-worker';
 
   const startedAt = Date.now();
   const outcomes: ProcessJobOutcome[] = [];

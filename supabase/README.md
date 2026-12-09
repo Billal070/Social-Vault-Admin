@@ -44,7 +44,6 @@ Generate distinct 32-byte base64 keys for Development and Production (never reus
 openssl rand -base64 32   # VAULT_ENCRYPTION_KEY_V1
 openssl rand -base64 32   # VAULT_FINGERPRINT_KEY
 openssl rand -hex 32      # INTERNAL_FULFILLMENT_SECRET
-openssl rand -hex 32      # CRON_SECRET
 ```
 
 ### Backup & Recovery
@@ -60,9 +59,10 @@ openssl rand -hex 32      # CRON_SECRET
 
 ---
 
-## 4. Vercel Cron Plan Compatibility
+## 4. Fulfillment Architecture (Vercel Hobby Compatible)
 
-`vercel.json` is configured with `*/5 * * * *` for `/api/cron/process-fulfillments` (supported on **Vercel Pro**).
-- If deploying to **Vercel Hobby**, update `vercel.json` to a once-daily schedule (e.g., `"0 3 * * *"`).
-- Normal orders still fulfill immediately via the timestamped HMAC fast-path (`POST /api/internal/fulfill-order`).
-- The Owner can also click **Run Fulfillment Sweep** on the **Orders** page at any time for immediate bounded recovery on any Vercel plan.
+Vercel Cron is intentionally **not** used in this architecture:
+- Paid orders immediately trigger fulfillment via the timestamped HMAC fast-path (`POST /api/internal/fulfill-order`).
+- Every paid order and approved replacement dispute persists a durable row in `public.fulfillment_jobs` with lease expiration, retry backoff, and idempotent finalization.
+- The Owner can click **Run Fulfillment Sweep** on the **Orders** page (`POST /api/admin/orders`) at any time for bounded manual outbox recovery on Vercel Hobby/Free.
+- The lease-based `claim_fulfillment_jobs()` RPC and `runBoundedFulfillmentSweep()` helper remain directly compatible with a future dedicated background worker (e.g., Railway) without schema changes.

@@ -930,7 +930,7 @@ GRANT EXECUTE ON FUNCTION public.prune_expired_nonces() TO service_role;
 -- Correction #4 & #5: Bounded atomic lease claiming (reclaims expired leases too)
 CREATE OR REPLACE FUNCTION public.claim_fulfillment_jobs(
   p_limit integer DEFAULT 5,
-  p_worker_id text DEFAULT 'vercel-cron',
+  p_worker_id text DEFAULT 'fulfillment-worker',
   p_lease_seconds integer DEFAULT 90
 )
 RETURNS SETOF public.fulfillment_jobs
