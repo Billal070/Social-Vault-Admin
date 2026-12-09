@@ -1,0 +1,278 @@
+export type BackendConnectionStatus = 'unconfigured' | 'connected';
+
+export interface BackendResponseMeta {
+  backendStatus: BackendConnectionStatus;
+  fetchedAt: string;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  totalCount: number;
+  meta: BackendResponseMeta;
+}
+
+export type MutationOutcome<T = void> =
+  | {
+      ok: true;
+      data: T;
+    }
+  | {
+      ok: false;
+      code: 'BACKEND_NOT_CONNECTED' | 'VALIDATION_ERROR' | 'UNAUTHORIZED';
+      message: string;
+    };
+
+export type ProductStatus = 'active' | 'draft' | 'out_of_stock' | 'archived';
+export type FulfillmentAssetMode = 'credential_vault' | 'private_file' | 'combined';
+
+export interface Category {
+  id: string;
+  name: string;
+  slug: string;
+  platformName: string;
+  description: string;
+  defaultCredentialTemplate: string;
+  sortOrder: number;
+  isVisible: boolean;
+  productCount: number;
+  createdAt: string;
+}
+
+export interface Product {
+  id: string;
+  title: string;
+  slug: string;
+  categoryId: string;
+  categoryName: string;
+  platformName: string;
+  priceUsdCents: number;
+  fulfillmentMode: FulfillmentAssetMode;
+  warrantyHours: number;
+  availableStockCount: number;
+  status: ProductStatus;
+  buyerSummary: string;
+  internalFulfillmentNote: string;
+  updatedAt: string;
+}
+
+export type VaultItemStatus = 'available' | 'reserved' | 'delivered' | 'quarantined';
+export type VaultSourceType = 'manual_batch' | 'google_sheets';
+
+/**
+ * Safe list representation of a Credential Vault record.
+ * Sensitive credentials (username, password, email password, recovery info, 2FA secrets)
+ * are intentionally excluded from list payloads to enforce minimum necessary exposure.
+ */
+export interface VaultItemSummary {
+  id: string;
+  productId: string;
+  productTitle: string;
+  batchCode: string;
+  sourceType: VaultSourceType;
+  hasPrivateDeliveryFile: boolean;
+  status: VaultItemStatus;
+  maskedIdentifier: string;
+  lastAuditedAt: string | null;
+  createdAt: string;
+}
+
+/**
+ * Reserved contract for future server-authorized, audit-logged single-item reveal responses.
+ * Never persisted in browser storage, Zustand state, or client logs.
+ */
+export interface VaultSecretPayload {
+  vaultItemId: string;
+  username: string;
+  password: string;
+  email: string | null;
+  emailPassword: string | null;
+  twoFactorSecret: string | null;
+  recoveryInfo: string | null;
+  revealedAt: string;
+  auditLogId: string;
+}
+
+export interface InventorySyncSource {
+  id: string;
+  label: string;
+  spreadsheetRef: string;
+  sheetTabName: string;
+  targetCategoryName: string;
+  lastSyncedAt: string | null;
+  status: 'unconfigured' | 'idle' | 'syncing' | 'error';
+}
+
+export type OrderFulfillmentStatus =
+  | 'pending'
+  | 'delivered'
+  | 'replaced'
+  | 'refunded'
+  | 'flagged';
+
+export interface Order {
+  id: string;
+  reference: string;
+  buyerEmail: string;
+  productTitle: string;
+  quantity: number;
+  totalUsdCents: number;
+  fulfillmentStatus: OrderFulfillmentStatus;
+  hasPrivateDeliveryFile: boolean;
+  createdAt: string;
+}
+
+export type DisputeStatus =
+  | 'open'
+  | 'under_review'
+  | 'resolved_replaced'
+  | 'resolved_refunded'
+  | 'closed';
+
+export interface Dispute {
+  id: string;
+  orderReference: string;
+  buyerEmail: string;
+  reason: string;
+  amountUsdCents: number;
+  status: DisputeStatus;
+  openedAt: string;
+}
+
+export type CustomerStanding = 'active' | 'restricted' | 'suspended';
+
+export interface Customer {
+  id: string;
+  email: string;
+  displayName: string;
+  standing: CustomerStanding;
+  walletBalanceUsdCents: number;
+  orderCount: number;
+  lifetimeSpendUsdCents: number;
+  createdAt: string;
+}
+
+export type CryptoDepositStatus =
+  | 'pending_review'
+  | 'approved'
+  | 'rejected'
+  | 'flagged';
+
+export interface CryptoDepositRequest {
+  id: string;
+  buyerEmail: string;
+  cryptoAsset: string;
+  network: string;
+  txHash: string;
+  destinationAddress: string;
+  expectedUsdCents: number;
+  status: CryptoDepositStatus;
+  submittedAt: string;
+  ownerReviewNote: string | null;
+}
+
+export type WalletTransactionType =
+  | 'crypto_deposit'
+  | 'order_purchase'
+  | 'dispute_refund'
+  | 'owner_adjustment';
+
+export interface WalletTransaction {
+  id: string;
+  buyerEmail: string;
+  type: WalletTransactionType;
+  amountUsdCents: number;
+  balanceAfterUsdCents: number;
+  reference: string;
+  note: string;
+  createdAt: string;
+}
+
+export type TicketStatus = 'open' | 'awaiting_buyer' | 'resolved';
+export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
+
+export interface SupportTicket {
+  id: string;
+  subject: string;
+  buyerEmail: string;
+  orderReference: string | null;
+  status: TicketStatus;
+  priority: TicketPriority;
+  messageCount: number;
+  updatedAt: string;
+}
+
+export type CouponDiscountType = 'percentage' | 'fixed_usd';
+export type CouponStatus = 'active' | 'scheduled' | 'expired' | 'disabled';
+
+export interface Coupon {
+  id: string;
+  code: string;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  minSpendUsdCents: number;
+  redemptionCount: number;
+  maxRedemptions: number | null;
+  status: CouponStatus;
+  expiresAt: string | null;
+}
+
+export type AnnouncementTone = 'info' | 'notice' | 'maintenance';
+
+export interface Announcement {
+  id: string;
+  title: string;
+  message: string;
+  tone: AnnouncementTone;
+  isPublished: boolean;
+  updatedAt: string;
+}
+
+export type AuditEventCategory =
+  | 'auth'
+  | 'vault_access'
+  | 'crypto_finance'
+  | 'orders'
+  | 'catalog'
+  | 'settings';
+
+export type AuditSensitivity = 'standard' | 'elevated' | 'critical';
+
+export interface AuditLog {
+  id: string;
+  category: AuditEventCategory;
+  action: string;
+  targetEntity: string;
+  sensitivity: AuditSensitivity;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export interface PlatformSettings {
+  marketplaceName: string;
+  supportEmail: string;
+  timezone: string;
+  currency: 'USD';
+  acceptedCryptoAssets: string;
+  minCryptoDepositUsd: number;
+  maxCryptoDepositUsd: number;
+  defaultCredentialDelimiter: string;
+  defaultWarrantyHours: number;
+  privateFileRetentionDays: number;
+  googleSheetsSyncEnabled: boolean;
+  ownerDisplayName: string;
+  ownerEmail: string;
+  sessionTimeoutMinutes: number;
+  optionalTwoFactorEnabled: boolean;
+}
+
+export interface DashboardOverviewSummary {
+  grossRevenueUsdCents: number | null;
+  pendingCryptoDepositsCount: number | null;
+  availableVaultUnitsCount: number | null;
+  openDisputesAndTicketsCount: number | null;
+  pendingDeposits: CryptoDepositRequest[];
+  openDisputes: Dispute[];
+  lowStockProducts: Product[];
+  recentAuditLogs: AuditLog[];
+  meta: BackendResponseMeta;
+}

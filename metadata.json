@@ -1,0 +1,6 @@
+{
+  "name": "Social Vault Admin",
+  "description": "Owner administration dashboard for the Social Vault digital marketplace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

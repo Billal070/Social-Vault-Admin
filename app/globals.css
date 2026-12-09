@@ -1,0 +1,164 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Social Vault Brand Tokens — Light Workspace */
+  --sv-indigo-primary: #4f52e8;
+  --sv-indigo-dark: #6366f1;
+  --sv-indigo-light: #a5a7ff;
+  --sv-white: #ffffff;
+  --sv-ink: #0e1220;
+  --sv-dark-bg: #0b0e15;
+
+  --background: #f8f9fc;
+  --foreground: #0e1220;
+
+  --card: #ffffff;
+  --card-foreground: #0e1220;
+
+  --popover: #ffffff;
+  --popover-foreground: #0e1220;
+
+  --primary: #4f52e8;
+  --primary-foreground: #ffffff;
+
+  --secondary: #f1f3f9;
+  --secondary-foreground: #0e1220;
+
+  --muted: #f1f3f9;
+  --muted-foreground: #545d74;
+
+  --accent: #eef0ff;
+  --accent-foreground: #373ac2;
+
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+
+  --border: #e3e7f0;
+  --input: #d9dfec;
+  --ring: #4f52e8;
+
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0e1220;
+  --sidebar-border: #e3e7f0;
+  --sidebar-accent: #eef0ff;
+  --sidebar-accent-foreground: #4f52e8;
+
+  --radius: 0.625rem;
+}
+
+.dark {
+  --background: #0b0e15;
+  --foreground: #f4f6fb;
+
+  --card: #111624;
+  --card-foreground: #f4f6fb;
+
+  --popover: #111624;
+  --popover-foreground: #f4f6fb;
+
+  --primary: #6366f1;
+  --primary-foreground: #ffffff;
+
+  --secondary: #192033;
+  --secondary-foreground: #f4f6fb;
+
+  --muted: #161c2c;
+  --muted-foreground: #94a0bc;
+
+  --accent: #1d2342;
+  --accent-foreground: #a5a7ff;
+
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+
+  --border: #20283d;
+  --input: #273049;
+  --ring: #6366f1;
+
+  --sidebar: #0e121d;
+  --sidebar-foreground: #f4f6fb;
+  --sidebar-border: #1d2438;
+  --sidebar-accent: #1d2342;
+  --sidebar-accent-foreground: #a5a7ff;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+
+  --color-brand-primary: #4f52e8;
+  --color-brand-indigo-dark: #6366f1;
+  --color-brand-indigo-light: #a5a7ff;
+  --color-brand-ink: #0e1220;
+  --color-brand-dark-bg: #0b0e15;
+
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    background-color: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

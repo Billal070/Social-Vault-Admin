@@ -1,0 +1,169 @@
+import { z } from 'zod';
+
+const usdPriceRegex = /^\d+(\.\d{1,2})?$/;
+const signedUsdRegex = /^-?\d+(\.\d{1,2})?$/;
+
+export const productFormSchema = z.object({
+  title: z.string().trim().min(3, 'Enter a listing title (min 3 characters).').max(120),
+  slug: z
+    .string()
+    .trim()
+    .min(2, 'Slug is required.')
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use lowercase letters, numbers, and hyphens only.'),
+  platformName: z
+    .string()
+    .trim()
+    .min(2, 'Specify a platform name (e.g., Facebook).')
+    .max(60),
+  categoryName: z
+    .string()
+    .trim()
+    .min(2, 'Specify a category (e.g., Facebook Aged Accounts).')
+    .max(80),
+  priceUsd: z
+    .string()
+    .trim()
+    .regex(usdPriceRegex, 'Enter a valid USD amount (e.g., 24.50).')
+    .refine((val) => Number(val) > 0, 'Price must be greater than $0.00.'),
+  fulfillmentMode: z.enum(['credential_vault', 'private_file', 'combined']),
+  warrantyHours: z
+    .number({ message: 'Enter a valid number of hours.' })
+    .int('Must be a whole number of hours.')
+    .min(0, 'Warranty cannot be negative.')
+    .max(720, 'Maximum warranty window is 720 hours.'),
+  status: z.enum(['active', 'draft', 'out_of_stock', 'archived']),
+  buyerSummary: z
+    .string()
+    .trim()
+    .min(10, 'Provide a concise buyer-safe product description (min 10 characters).')
+    .max(500),
+  internalFulfillmentNote: z.string().trim().max(400),
+});
+
+export type ProductFormValues = z.infer<typeof productFormSchema>;
+
+export const categoryFormSchema = z.object({
+  name: z.string().trim().min(2, 'Category name is required.').max(80),
+  slug: z
+    .string()
+    .trim()
+    .min(2, 'Slug is required.')
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use lowercase letters, numbers, and hyphens only.'),
+  platformName: z
+    .string()
+    .trim()
+    .min(2, 'Platform name is required (e.g., Facebook).')
+    .max(60),
+  description: z.string().trim().min(6, 'Provide a short category description.').max(260),
+  defaultCredentialTemplate: z.enum(['fb-standard-4', 'fb-2fa-5', 'fb-full-6']),
+  sortOrder: z
+    .number({ message: 'Enter a valid priority number.' })
+    .int('Must be a whole number.')
+    .min(0)
+    .max(999),
+  isVisible: z.boolean(),
+});
+
+export type CategoryFormValues = z.infer<typeof categoryFormSchema>;
+
+export const walletAdjustmentSchema = z.object({
+  buyerEmail: z.string().trim().email('Enter a valid buyer email address.'),
+  amountUsdDelta: z
+    .string()
+    .trim()
+    .regex(signedUsdRegex, 'Enter a valid USD adjustment (e.g., 25.00 or -10.00).')
+    .refine((val) => Number(val) !== 0, 'Adjustment amount cannot be zero.'),
+  reference: z.string().trim().min(3, 'Enter a reference or ticket ID.').max(80),
+  auditReason: z
+    .string()
+    .trim()
+    .min(8, 'Provide a clear audit reason (min 8 characters).')
+    .max(300),
+});
+
+export type WalletAdjustmentFormValues = z.infer<typeof walletAdjustmentSchema>;
+
+export const couponFormSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(3, 'Coupon code must be at least 3 characters.')
+    .max(32)
+    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, dashes, or underscores.'),
+  discountType: z.enum(['percentage', 'fixed_usd']),
+  discountValue: z
+    .number({ message: 'Enter a valid discount value.' })
+    .positive('Discount value must be greater than 0.'),
+  minSpendUsd: z
+    .string()
+    .trim()
+    .regex(usdPriceRegex, 'Enter a valid USD amount (e.g., 20.00).'),
+  maxRedemptions: z.string().trim(),
+  expiresAt: z.string().trim(),
+});
+
+export type CouponFormValues = z.infer<typeof couponFormSchema>;
+
+export const announcementFormSchema = z.object({
+  title: z.string().trim().min(4, 'Headline must be at least 4 characters.').max(100),
+  message: z
+    .string()
+    .trim()
+    .min(10, 'Write a clear buyer-facing announcement (no internal workflow details).')
+    .max(320),
+  tone: z.enum(['info', 'notice', 'maintenance']),
+  isPublished: z.boolean(),
+});
+
+export type AnnouncementFormValues = z.infer<typeof announcementFormSchema>;
+
+export const ticketReplySchema = z.object({
+  body: z.string().trim().min(2, 'Enter a message before sending.').max(2000),
+});
+
+export type TicketReplyFormValues = z.infer<typeof ticketReplySchema>;
+
+export const platformSettingsSchema = z.object({
+  marketplaceName: z.string().trim().min(2, 'Marketplace name is required.').max(80),
+  supportEmail: z.string().trim().email('Enter a valid support email address.'),
+  timezone: z.string().trim().min(2, 'Select a timezone.'),
+  acceptedCryptoAssets: z
+    .string()
+    .trim()
+    .min(3, 'List at least one supported cryptocurrency (e.g., USDT TRC20, BTC, ETH).'),
+  minCryptoDepositUsd: z
+    .number({ message: 'Enter a valid USD amount.' })
+    .min(1, 'Minimum deposit must be at least $1 USD.'),
+  maxCryptoDepositUsd: z
+    .number({ message: 'Enter a valid USD amount.' })
+    .min(10, 'Maximum deposit must be at least $10 USD.'),
+  defaultCredentialDelimiter: z.enum([':', '|', ';']),
+  defaultWarrantyHours: z
+    .number({ message: 'Enter whole hours.' })
+    .int()
+    .min(0)
+    .max(720),
+  privateFileRetentionDays: z
+    .number({ message: 'Enter whole days.' })
+    .int()
+    .min(1)
+    .max(365),
+  googleSheetsSyncEnabled: z.boolean(),
+  ownerDisplayName: z.string().trim().min(2, 'Owner display name is required.').max(80),
+  ownerEmail: z.string().trim().email('Enter a valid Owner email address.'),
+  sessionTimeoutMinutes: z
+    .number({ message: 'Enter minutes between 15 and 1440.' })
+    .int()
+    .min(15)
+    .max(1440),
+  optionalTwoFactorEnabled: z.boolean(),
+});
+
+export type PlatformSettingsFormValues = z.infer<typeof platformSettingsSchema>;
+
+export const ownerSignInPreviewSchema = z.object({
+  email: z.string().trim().email('Enter a valid Owner email address.'),
+  password: z.string().min(8, 'Password must be at least 8 characters.'),
+});
+
+export type OwnerSignInPreviewValues = z.infer<typeof ownerSignInPreviewSchema>;
