@@ -2,7 +2,7 @@
 -- Migration 003: Extensible Catalog, Google Sheets Sync Sources & Internal Configs
 -- ============================================================================
 
-CREATE TABLE public.categories (
+CREATE TABLE IF NOT EXISTS public.categories (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name text NOT NULL,
   slug text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
@@ -16,15 +16,16 @@ CREATE TABLE public.categories (
   updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-CREATE INDEX idx_categories_platform_sort
+CREATE INDEX IF NOT EXISTS idx_categories_platform_sort
   ON public.categories (platform_name, sort_order, name);
 
+DROP TRIGGER IF EXISTS trg_categories_touch_updated_at ON public.categories;
 CREATE TRIGGER trg_categories_touch_updated_at
   BEFORE UPDATE ON public.categories
   FOR EACH ROW
   EXECUTE FUNCTION public.touch_updated_at();
 
-CREATE TABLE public.products (
+CREATE TABLE IF NOT EXISTS public.products (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   category_id uuid NOT NULL REFERENCES public.categories (id) ON DELETE RESTRICT,
   title text NOT NULL,
@@ -40,16 +41,17 @@ CREATE TABLE public.products (
   updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-CREATE INDEX idx_products_category_status
+CREATE INDEX IF NOT EXISTS idx_products_category_status
   ON public.products (category_id, status);
 
+DROP TRIGGER IF EXISTS trg_products_touch_updated_at ON public.products;
 CREATE TRIGGER trg_products_touch_updated_at
   BEFORE UPDATE ON public.products
   FOR EACH ROW
   EXECUTE FUNCTION public.touch_updated_at();
 
 -- Owner-only Google Sheets two-way sync source configurations
-CREATE TABLE public.inventory_sync_sources (
+CREATE TABLE IF NOT EXISTS public.inventory_sync_sources (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   label text NOT NULL,
   spreadsheet_id text NOT NULL,
@@ -75,13 +77,14 @@ CREATE TABLE public.inventory_sync_sources (
   )
 );
 
+DROP TRIGGER IF EXISTS trg_inventory_sync_sources_touch_updated_at ON public.inventory_sync_sources;
 CREATE TRIGGER trg_inventory_sync_sources_touch_updated_at
   BEFORE UPDATE ON public.inventory_sync_sources
   FOR EACH ROW
   EXECUTE FUNCTION public.touch_updated_at();
 
 -- Execution history for Google Sheets sync runs
-CREATE TABLE public.inventory_sync_runs (
+CREATE TABLE IF NOT EXISTS public.inventory_sync_runs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   sync_source_id uuid NOT NULL REFERENCES public.inventory_sync_sources (id) ON DELETE CASCADE,
   direction text NOT NULL CHECK (direction IN ('import', 'writeback')),
@@ -96,11 +99,11 @@ CREATE TABLE public.inventory_sync_runs (
   finished_at timestamptz
 );
 
-CREATE INDEX idx_inventory_sync_runs_source_started
+CREATE INDEX IF NOT EXISTS idx_inventory_sync_runs_source_started
   ON public.inventory_sync_runs (sync_source_id, started_at DESC);
 
 -- Isolated Owner-only internal product fulfillment configuration (NEVER readable by buyers)
-CREATE TABLE public.product_internal_configs (
+CREATE TABLE IF NOT EXISTS public.product_internal_configs (
   product_id uuid PRIMARY KEY REFERENCES public.products (id) ON DELETE CASCADE,
   internal_fulfillment_note text NOT NULL DEFAULT '',
   sync_source_id uuid REFERENCES public.inventory_sync_sources (id) ON DELETE SET NULL,
@@ -108,6 +111,7 @@ CREATE TABLE public.product_internal_configs (
   updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
+DROP TRIGGER IF EXISTS trg_product_internal_configs_touch_updated_at ON public.product_internal_configs;
 CREATE TRIGGER trg_product_internal_configs_touch_updated_at
   BEFORE UPDATE ON public.product_internal_configs
   FOR EACH ROW

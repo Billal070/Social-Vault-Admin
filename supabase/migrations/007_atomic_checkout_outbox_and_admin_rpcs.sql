@@ -3,6 +3,17 @@
 --                Privileged Owner RPCs (All SECURITY DEFINER, SET search_path = '')
 -- ============================================================================
 
+-- Explicit prerequisite check: Migration 006 must create is_owner() and is_authorized_owner_caller()
+DO $$
+BEGIN
+  IF to_regprocedure('public.is_owner()') IS NULL
+     OR to_regprocedure('public.is_authorized_owner_caller()') IS NULL THEN
+    RAISE EXCEPTION 'Migration 006 must be executed before Migration 007 (missing public.is_owner() / public.is_authorized_owner_caller()).'
+      USING ERRCODE = '42883';
+  END IF;
+END
+$$;
+
 -- 1. Atomic Buyer Checkout RPC
 -- Reserves FIFO vault items, enforces 1:1 locked allocations, debits USD wallet,
 -- writes immutable ledger entry, AND enqueues a durable fulfillment_jobs outbox
@@ -146,7 +157,7 @@ BEGIN
     RAISE EXCEPTION 'Insufficient USD wallet balance.' USING ERRCODE = '22023';
   END IF;
 
-  v_order_ref := 'SV-' || pg_catalog.upper(pg_catalog.substr(pg_catalog.encode(extensions.gen_random_bytes(5), 'hex'), 1, 10));
+  v_order_ref := 'SV-' || pg_catalog.upper(pg_catalog.substr(pg_catalog.replace(pg_catalog.gen_random_uuid()::text, '-', ''), 1, 10));
 
   INSERT INTO public.orders (
     reference,
@@ -305,7 +316,7 @@ REVOKE ALL ON FUNCTION public.checkout_create_order(text, jsonb, text) FROM PUBL
 GRANT EXECUTE ON FUNCTION public.checkout_create_order(text, jsonb, text) TO authenticated, service_role;
 
 -- ============================================================================
--- 2. Atomic Crypto Deposit Approval, Rejection & Flagging RPCs (Owner Only)
+-- 2. Atomic Crypto Deposit Approval, Rejection & Flagging RPCs (Owner / Server Only)
 -- ============================================================================
 CREATE OR REPLACE FUNCTION public.approve_crypto_deposit(
   p_deposit_id uuid,
@@ -318,15 +329,20 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_actor uuid := auth.uid();
+  v_actor uuid;
   v_deposit public.crypto_deposit_requests%ROWTYPE;
   v_balance bigint;
   v_new_balance bigint;
   v_tx_id uuid;
 BEGIN
-  IF current_user NOT IN ('postgres', 'supabase_admin') AND NOT public.is_owner() THEN
+  IF NOT public.is_authorized_owner_caller() THEN
     RAISE EXCEPTION 'Owner authorization required.' USING ERRCODE = '42501';
   END IF;
+
+  v_actor := COALESCE(
+    auth.uid(),
+    (SELECT p.id FROM public.profiles p WHERE p.role = 'owner' AND p.standing = 'active' LIMIT 1)
+  );
 
   IF p_approved_usd_cents IS NULL OR p_approved_usd_cents <= 0 THEN
     RAISE EXCEPTION 'Approved USD amount must be positive.' USING ERRCODE = '22023';
@@ -350,6 +366,10 @@ BEGIN
   FROM public.wallets w
   WHERE w.user_id = v_deposit.user_id
   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Buyer wallet not found.' USING ERRCODE = 'P0002';
+  END IF;
 
   v_new_balance := v_balance + p_approved_usd_cents;
 
@@ -407,8 +427,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.approve_crypto_deposit(uuid, bigint, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.approve_crypto_deposit(uuid, bigint, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.approve_crypto_deposit(uuid, bigint, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.approve_crypto_deposit(uuid, bigint, text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.reject_crypto_deposit(
   p_deposit_id uuid,
@@ -420,12 +440,17 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_actor uuid := auth.uid();
+  v_actor uuid;
   v_deposit public.crypto_deposit_requests%ROWTYPE;
 BEGIN
-  IF current_user NOT IN ('postgres', 'supabase_admin') AND NOT public.is_owner() THEN
+  IF NOT public.is_authorized_owner_caller() THEN
     RAISE EXCEPTION 'Owner authorization required.' USING ERRCODE = '42501';
   END IF;
+
+  v_actor := COALESCE(
+    auth.uid(),
+    (SELECT p.id FROM public.profiles p WHERE p.role = 'owner' AND p.standing = 'active' LIMIT 1)
+  );
 
   SELECT * INTO v_deposit
   FROM public.crypto_deposit_requests d
@@ -461,8 +486,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.reject_crypto_deposit(uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.reject_crypto_deposit(uuid, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.reject_crypto_deposit(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.reject_crypto_deposit(uuid, text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.flag_crypto_deposit(
   p_deposit_id uuid,
@@ -474,12 +499,17 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_actor uuid := auth.uid();
+  v_actor uuid;
   v_deposit public.crypto_deposit_requests%ROWTYPE;
 BEGIN
-  IF current_user NOT IN ('postgres', 'supabase_admin') AND NOT public.is_owner() THEN
+  IF NOT public.is_authorized_owner_caller() THEN
     RAISE EXCEPTION 'Owner authorization required.' USING ERRCODE = '42501';
   END IF;
+
+  v_actor := COALESCE(
+    auth.uid(),
+    (SELECT p.id FROM public.profiles p WHERE p.role = 'owner' AND p.standing = 'active' LIMIT 1)
+  );
 
   SELECT * INTO v_deposit
   FROM public.crypto_deposit_requests d
@@ -514,8 +544,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.flag_crypto_deposit(uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.flag_crypto_deposit(uuid, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.flag_crypto_deposit(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.flag_crypto_deposit(uuid, text) TO service_role;
 
 -- 3. Manual Owner USD Wallet Adjustment RPC
 CREATE OR REPLACE FUNCTION public.apply_owner_wallet_adjustment(
@@ -536,15 +566,33 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_actor uuid := COALESCE(p_actor_user_id, auth.uid());
+  v_actor uuid;
   v_profile public.profiles%ROWTYPE;
   v_balance bigint;
   v_new_balance bigint;
   v_tx_id uuid;
   v_created timestamptz;
 BEGIN
-  IF current_user NOT IN ('postgres', 'supabase_admin') AND NOT public.is_owner() THEN
+  IF NOT public.is_authorized_owner_caller() THEN
     RAISE EXCEPTION 'Owner authorization required.' USING ERRCODE = '42501';
+  END IF;
+
+  IF auth.uid() IS NOT NULL THEN
+    v_actor := auth.uid();
+  ELSIF p_actor_user_id IS NOT NULL THEN
+    SELECT p.id INTO v_actor
+    FROM public.profiles p
+    WHERE p.id = p_actor_user_id
+      AND p.role = 'owner'
+      AND p.standing = 'active';
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Specified actor_user_id is not an active Owner.' USING ERRCODE = '42501';
+    END IF;
+  ELSE
+    SELECT p.id INTO v_actor
+    FROM public.profiles p
+    WHERE p.role = 'owner' AND p.standing = 'active'
+    LIMIT 1;
   END IF;
 
   IF p_amount_usd_cents IS NULL OR p_amount_usd_cents = 0 THEN
@@ -563,6 +611,10 @@ BEGIN
   FROM public.wallets w
   WHERE w.user_id = v_profile.id
   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Buyer wallet not found.' USING ERRCODE = 'P0002';
+  END IF;
 
   v_new_balance := v_balance + p_amount_usd_cents;
 
@@ -613,8 +665,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.apply_owner_wallet_adjustment(text, bigint, text, text, uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.apply_owner_wallet_adjustment(text, bigint, text, text, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.apply_owner_wallet_adjustment(text, bigint, text, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.apply_owner_wallet_adjustment(text, bigint, text, text, uuid) TO service_role;
 
 -- 4. Dispute Resolution RPCs (FIFO Replacement + Outbox Job, or USD Wallet Refund)
 CREATE OR REPLACE FUNCTION public.resolve_dispute_with_replacement(
@@ -632,15 +684,33 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_actor uuid := COALESCE(p_actor_user_id, auth.uid());
+  v_actor uuid;
   v_dispute public.disputes%ROWTYPE;
   v_order_item public.order_items%ROWTYPE;
   v_vault_id uuid;
   v_next_version integer;
   v_job_id uuid;
 BEGIN
-  IF current_user NOT IN ('postgres', 'supabase_admin') AND NOT public.is_owner() THEN
+  IF NOT public.is_authorized_owner_caller() THEN
     RAISE EXCEPTION 'Owner authorization required.' USING ERRCODE = '42501';
+  END IF;
+
+  IF auth.uid() IS NOT NULL THEN
+    v_actor := auth.uid();
+  ELSIF p_actor_user_id IS NOT NULL THEN
+    SELECT p.id INTO v_actor
+    FROM public.profiles p
+    WHERE p.id = p_actor_user_id
+      AND p.role = 'owner'
+      AND p.standing = 'active';
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Specified actor_user_id is not an active Owner.' USING ERRCODE = '42501';
+    END IF;
+  ELSE
+    SELECT p.id INTO v_actor
+    FROM public.profiles p
+    WHERE p.role = 'owner' AND p.standing = 'active'
+    LIMIT 1;
   END IF;
 
   SELECT * INTO v_dispute
@@ -755,8 +825,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.resolve_dispute_with_replacement(uuid, text, uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.resolve_dispute_with_replacement(uuid, text, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.resolve_dispute_with_replacement(uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.resolve_dispute_with_replacement(uuid, text, uuid) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.resolve_dispute_with_refund(
   p_dispute_id uuid,
@@ -770,15 +840,33 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_actor uuid := COALESCE(p_actor_user_id, auth.uid());
+  v_actor uuid;
   v_dispute public.disputes%ROWTYPE;
   v_order public.orders%ROWTYPE;
   v_balance bigint;
   v_new_balance bigint;
   v_tx_id uuid;
 BEGIN
-  IF current_user NOT IN ('postgres', 'supabase_admin') AND NOT public.is_owner() THEN
+  IF NOT public.is_authorized_owner_caller() THEN
     RAISE EXCEPTION 'Owner authorization required.' USING ERRCODE = '42501';
+  END IF;
+
+  IF auth.uid() IS NOT NULL THEN
+    v_actor := auth.uid();
+  ELSIF p_actor_user_id IS NOT NULL THEN
+    SELECT p.id INTO v_actor
+    FROM public.profiles p
+    WHERE p.id = p_actor_user_id
+      AND p.role = 'owner'
+      AND p.standing = 'active';
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Specified actor_user_id is not an active Owner.' USING ERRCODE = '42501';
+    END IF;
+  ELSE
+    SELECT p.id INTO v_actor
+    FROM public.profiles p
+    WHERE p.role = 'owner' AND p.standing = 'active'
+    LIMIT 1;
   END IF;
 
   SELECT * INTO v_dispute
@@ -799,6 +887,10 @@ BEGIN
   WHERE o.id = v_dispute.order_id
   FOR UPDATE;
 
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Dispute order not found.' USING ERRCODE = 'P0002';
+  END IF;
+
   IF p_refund_usd_cents IS NULL OR p_refund_usd_cents <= 0 OR p_refund_usd_cents > v_order.total_usd_cents THEN
     RAISE EXCEPTION 'Refund amount must be between 1 cent and the order total.' USING ERRCODE = '22023';
   END IF;
@@ -807,6 +899,10 @@ BEGIN
   FROM public.wallets w
   WHERE w.user_id = v_dispute.buyer_user_id
   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Buyer wallet not found.' USING ERRCODE = 'P0002';
+  END IF;
 
   v_new_balance := v_balance + p_refund_usd_cents;
 
@@ -875,8 +971,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.resolve_dispute_with_refund(uuid, bigint, text, uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.resolve_dispute_with_refund(uuid, bigint, text, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.resolve_dispute_with_refund(uuid, bigint, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.resolve_dispute_with_refund(uuid, bigint, text, uuid) TO service_role;
 
 -- ============================================================================
 -- 5. Service-Role Exclusive HMAC Nonce, Outbox Lease Claiming & Finalization RPCs
@@ -959,7 +1055,7 @@ BEGIN
   SET
     status = 'processing',
     attempts = fj.attempts + 1,
-    lease_token = gen_random_uuid(),
+    lease_token = pg_catalog.gen_random_uuid(),
     locked_at = pg_catalog.now(),
     lease_expires_at = pg_catalog.now() + pg_catalog.make_interval(secs => v_lease_secs),
     locked_by = p_worker_id
@@ -1004,7 +1100,7 @@ BEGIN
   SET
     status = 'processing',
     attempts = fj.attempts + 1,
-    lease_token = gen_random_uuid(),
+    lease_token = pg_catalog.gen_random_uuid(),
     locked_at = pg_catalog.now(),
     lease_expires_at = pg_catalog.now() + pg_catalog.make_interval(secs => v_lease_secs),
     locked_by = p_worker_id
@@ -1203,8 +1299,8 @@ AS $$
       (SELECT pg_catalog.count(*)::integer FROM public.disputes di WHERE di.status IN ('open', 'under_review'))
       + (SELECT pg_catalog.count(*)::integer FROM public.support_tickets st WHERE st.status IN ('open', 'awaiting_buyer'))
     ) AS open_disputes_and_tickets_count
-  WHERE current_user IN ('postgres', 'supabase_admin') OR public.is_owner();
+  WHERE public.is_authorized_owner_caller();
 $$;
 
-REVOKE ALL ON FUNCTION public.get_owner_dashboard_metrics() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.get_owner_dashboard_metrics() TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.get_owner_dashboard_metrics() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_owner_dashboard_metrics() TO service_role;

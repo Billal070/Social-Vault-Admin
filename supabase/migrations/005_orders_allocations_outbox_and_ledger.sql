@@ -4,7 +4,7 @@
 -- ============================================================================
 
 -- Coupons & Redemptions
-CREATE TABLE public.coupons (
+CREATE TABLE IF NOT EXISTS public.coupons (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   code text NOT NULL UNIQUE CHECK (code ~ '^[A-Z0-9_-]{3,32}$'),
   discount_type public.coupon_discount_type NOT NULL,
@@ -24,13 +24,14 @@ CREATE TABLE public.coupons (
   )
 );
 
+DROP TRIGGER IF EXISTS trg_coupons_touch_updated_at ON public.coupons;
 CREATE TRIGGER trg_coupons_touch_updated_at
   BEFORE UPDATE ON public.coupons
   FOR EACH ROW
   EXECUTE FUNCTION public.touch_updated_at();
 
 -- Orders (declares UNIQUE (id, user_id) for composite ownership FK on private_delivery_files)
-CREATE TABLE public.orders (
+CREATE TABLE IF NOT EXISTS public.orders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   reference text NOT NULL UNIQUE,
   user_id uuid NOT NULL REFERENCES public.profiles (id) ON DELETE RESTRICT,
@@ -47,15 +48,16 @@ CREATE TABLE public.orders (
   CONSTRAINT chk_orders_totals CHECK (subtotal_usd_cents - discount_usd_cents = total_usd_cents)
 );
 
-CREATE INDEX idx_orders_user_created ON public.orders (user_id, created_at DESC);
-CREATE INDEX idx_orders_status_created ON public.orders (fulfillment_status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_user_created ON public.orders (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_status_created ON public.orders (fulfillment_status, created_at DESC);
 
+DROP TRIGGER IF EXISTS trg_orders_touch_updated_at ON public.orders;
 CREATE TRIGGER trg_orders_touch_updated_at
   BEFORE UPDATE ON public.orders
   FOR EACH ROW
   EXECUTE FUNCTION public.touch_updated_at();
 
-CREATE TABLE public.coupon_redemptions (
+CREATE TABLE IF NOT EXISTS public.coupon_redemptions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   coupon_id uuid NOT NULL REFERENCES public.coupons (id) ON DELETE RESTRICT,
   order_id uuid NOT NULL REFERENCES public.orders (id) ON DELETE CASCADE,
@@ -66,7 +68,7 @@ CREATE TABLE public.coupon_redemptions (
 );
 
 -- Order Items (declares UNIQUE (id, order_id) for composite FK on order_item_allocations)
-CREATE TABLE public.order_items (
+CREATE TABLE IF NOT EXISTS public.order_items (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id uuid NOT NULL REFERENCES public.orders (id) ON DELETE CASCADE,
   product_id uuid NOT NULL REFERENCES public.products (id) ON DELETE RESTRICT,
@@ -78,10 +80,10 @@ CREATE TABLE public.order_items (
   CONSTRAINT uq_order_items_id_order_id UNIQUE (id, order_id)
 );
 
-CREATE INDEX idx_order_items_order ON public.order_items (order_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON public.order_items (order_id);
 
 -- Disputes
-CREATE TABLE public.disputes (
+CREATE TABLE IF NOT EXISTS public.disputes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id uuid NOT NULL REFERENCES public.orders (id) ON DELETE RESTRICT,
   buyer_user_id uuid NOT NULL REFERENCES public.profiles (id) ON DELETE RESTRICT,
@@ -99,9 +101,10 @@ CREATE TABLE public.disputes (
     ON DELETE RESTRICT
 );
 
-CREATE INDEX idx_disputes_status_opened ON public.disputes (status, opened_at DESC);
-CREATE INDEX idx_disputes_order ON public.disputes (order_id);
+CREATE INDEX IF NOT EXISTS idx_disputes_status_opened ON public.disputes (status, opened_at DESC);
+CREATE INDEX IF NOT EXISTS idx_disputes_order ON public.disputes (order_id);
 
+DROP TRIGGER IF EXISTS trg_disputes_touch_updated_at ON public.disputes;
 CREATE TRIGGER trg_disputes_touch_updated_at
   BEFORE UPDATE ON public.disputes
   FOR EACH ROW
@@ -110,7 +113,7 @@ CREATE TRIGGER trg_disputes_touch_updated_at
 -- ============================================================================
 -- Correction #3: Strict 1:1 Allocation Integrity & Row-Locked Quantity Guard
 -- ============================================================================
-CREATE TABLE public.order_item_allocations (
+CREATE TABLE IF NOT EXISTS public.order_item_allocations (
   vault_item_id uuid PRIMARY KEY REFERENCES public.vault_items (id) ON DELETE RESTRICT,
   order_item_id uuid NOT NULL,
   order_id uuid NOT NULL,
@@ -128,14 +131,14 @@ CREATE TABLE public.order_item_allocations (
 );
 
 -- At most one replacement allocation per dispute
-CREATE UNIQUE INDEX idx_allocations_dispute_unique
+CREATE UNIQUE INDEX IF NOT EXISTS idx_allocations_dispute_unique
   ON public.order_item_allocations (dispute_id)
   WHERE dispute_id IS NOT NULL;
 
-CREATE INDEX idx_allocations_order_item_kind
+CREATE INDEX IF NOT EXISTS idx_allocations_order_item_kind
   ON public.order_item_allocations (order_item_id, allocation_kind);
 
-CREATE INDEX idx_allocations_order_id
+CREATE INDEX IF NOT EXISTS idx_allocations_order_id
   ON public.order_item_allocations (order_id);
 
 -- Row-locked BEFORE INSERT trigger preventing concurrent over-allocation,
@@ -213,6 +216,7 @@ BEGIN
 END;
 $$;
 
+DROP TRIGGER IF EXISTS trg_order_item_allocations_integrity ON public.order_item_allocations;
 CREATE TRIGGER trg_order_item_allocations_integrity
   BEFORE INSERT ON public.order_item_allocations
   FOR EACH ROW
@@ -221,7 +225,7 @@ CREATE TRIGGER trg_order_item_allocations_integrity
 -- ============================================================================
 -- Correction #2: Private Delivery Files with Composite Ownership FK
 -- ============================================================================
-CREATE TABLE public.private_delivery_files (
+CREATE TABLE IF NOT EXISTS public.private_delivery_files (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id uuid NOT NULL,
   buyer_user_id uuid NOT NULL,
@@ -246,9 +250,10 @@ CREATE TABLE public.private_delivery_files (
     UNIQUE (order_id, delivery_version)
 );
 
-CREATE INDEX idx_private_delivery_files_lookup
+CREATE INDEX IF NOT EXISTS idx_private_delivery_files_lookup
   ON public.private_delivery_files (storage_bucket, storage_path, buyer_user_id);
 
+DROP TRIGGER IF EXISTS trg_private_delivery_files_touch_updated_at ON public.private_delivery_files;
 CREATE TRIGGER trg_private_delivery_files_touch_updated_at
   BEFORE UPDATE ON public.private_delivery_files
   FOR EACH ROW
@@ -257,7 +262,7 @@ CREATE TRIGGER trg_private_delivery_files_touch_updated_at
 -- ============================================================================
 -- Correction #4: Durable Transactional Outbox & HMAC Nonce Replay Store
 -- ============================================================================
-CREATE TABLE public.fulfillment_jobs (
+CREATE TABLE IF NOT EXISTS public.fulfillment_jobs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id uuid NOT NULL REFERENCES public.orders (id) ON DELETE CASCADE,
   dispute_id uuid REFERENCES public.disputes (id) ON DELETE SET NULL,
@@ -279,36 +284,37 @@ CREATE TABLE public.fulfillment_jobs (
   updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-CREATE INDEX idx_fulfillment_jobs_pending_due
+CREATE INDEX IF NOT EXISTS idx_fulfillment_jobs_pending_due
   ON public.fulfillment_jobs (status, next_retry_at ASC)
   WHERE status = 'pending';
 
-CREATE INDEX idx_fulfillment_jobs_expired_lease
+CREATE INDEX IF NOT EXISTS idx_fulfillment_jobs_expired_lease
   ON public.fulfillment_jobs (status, lease_expires_at ASC)
   WHERE status = 'processing';
 
-CREATE INDEX idx_fulfillment_jobs_order
+CREATE INDEX IF NOT EXISTS idx_fulfillment_jobs_order
   ON public.fulfillment_jobs (order_id, created_at DESC);
 
+DROP TRIGGER IF EXISTS trg_fulfillment_jobs_touch_updated_at ON public.fulfillment_jobs;
 CREATE TRIGGER trg_fulfillment_jobs_touch_updated_at
   BEFORE UPDATE ON public.fulfillment_jobs
   FOR EACH ROW
   EXECUTE FUNCTION public.touch_updated_at();
 
 -- Post-HMAC replay-protection nonces (inserted ONLY after signature verification)
-CREATE TABLE public.internal_request_nonces (
+CREATE TABLE IF NOT EXISTS public.internal_request_nonces (
   nonce text PRIMARY KEY,
   expires_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-CREATE INDEX idx_internal_request_nonces_expires
+CREATE INDEX IF NOT EXISTS idx_internal_request_nonces_expires
   ON public.internal_request_nonces (expires_at);
 
 -- ============================================================================
 -- Crypto Deposits (Unique Normalized Tx Hash Across ALL Statuses) & USD Ledger
 -- ============================================================================
-CREATE TABLE public.crypto_deposit_requests (
+CREATE TABLE IF NOT EXISTS public.crypto_deposit_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES public.profiles (id) ON DELETE RESTRICT,
   crypto_asset text NOT NULL,
@@ -326,19 +332,20 @@ CREATE TABLE public.crypto_deposit_requests (
 );
 
 -- Enforce global uniqueness on normalized (network, tx_hash) across ALL statuses
-CREATE UNIQUE INDEX idx_crypto_deposits_normalized_tx_unique
+CREATE UNIQUE INDEX IF NOT EXISTS idx_crypto_deposits_normalized_tx_unique
   ON public.crypto_deposit_requests (lower(btrim(network)), lower(btrim(tx_hash)));
 
-CREATE INDEX idx_crypto_deposits_status_submitted
+CREATE INDEX IF NOT EXISTS idx_crypto_deposits_status_submitted
   ON public.crypto_deposit_requests (status, submitted_at DESC);
 
+DROP TRIGGER IF EXISTS trg_crypto_deposits_touch_updated_at ON public.crypto_deposit_requests;
 CREATE TRIGGER trg_crypto_deposits_touch_updated_at
   BEFORE UPDATE ON public.crypto_deposit_requests
   FOR EACH ROW
   EXECUTE FUNCTION public.touch_updated_at();
 
 -- Immutable append-only USD wallet ledger
-CREATE TABLE public.wallet_transactions (
+CREATE TABLE IF NOT EXISTS public.wallet_transactions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES public.profiles (id) ON DELETE RESTRICT,
   type public.wallet_transaction_type NOT NULL,
@@ -353,12 +360,13 @@ CREATE TABLE public.wallet_transactions (
   created_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-CREATE INDEX idx_wallet_transactions_user_created
+CREATE INDEX IF NOT EXISTS idx_wallet_transactions_user_created
   ON public.wallet_transactions (user_id, created_at DESC);
 
-CREATE INDEX idx_wallet_transactions_type_created
+CREATE INDEX IF NOT EXISTS idx_wallet_transactions_type_created
   ON public.wallet_transactions (type, created_at DESC);
 
+DROP TRIGGER IF EXISTS trg_wallet_transactions_immutable ON public.wallet_transactions;
 CREATE TRIGGER trg_wallet_transactions_immutable
   BEFORE UPDATE OR DELETE ON public.wallet_transactions
   FOR EACH ROW
@@ -367,7 +375,7 @@ CREATE TRIGGER trg_wallet_transactions_immutable
 -- ============================================================================
 -- Support Tickets, Announcements & Immutable Audit Logs
 -- ============================================================================
-CREATE TABLE public.support_tickets (
+CREATE TABLE IF NOT EXISTS public.support_tickets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   buyer_user_id uuid NOT NULL REFERENCES public.profiles (id) ON DELETE RESTRICT,
   order_id uuid REFERENCES public.orders (id) ON DELETE SET NULL,
@@ -378,15 +386,16 @@ CREATE TABLE public.support_tickets (
   updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-CREATE INDEX idx_support_tickets_status_updated
+CREATE INDEX IF NOT EXISTS idx_support_tickets_status_updated
   ON public.support_tickets (status, updated_at DESC);
 
+DROP TRIGGER IF EXISTS trg_support_tickets_touch_updated_at ON public.support_tickets;
 CREATE TRIGGER trg_support_tickets_touch_updated_at
   BEFORE UPDATE ON public.support_tickets
   FOR EACH ROW
   EXECUTE FUNCTION public.touch_updated_at();
 
-CREATE TABLE public.ticket_messages (
+CREATE TABLE IF NOT EXISTS public.ticket_messages (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   ticket_id uuid NOT NULL REFERENCES public.support_tickets (id) ON DELETE CASCADE,
   sender_user_id uuid NOT NULL REFERENCES public.profiles (id) ON DELETE RESTRICT,
@@ -395,10 +404,10 @@ CREATE TABLE public.ticket_messages (
   created_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-CREATE INDEX idx_ticket_messages_ticket_created
+CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket_created
   ON public.ticket_messages (ticket_id, created_at ASC);
 
-CREATE TABLE public.announcements (
+CREATE TABLE IF NOT EXISTS public.announcements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   title text NOT NULL,
   message text NOT NULL,
@@ -409,13 +418,14 @@ CREATE TABLE public.announcements (
   updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
+DROP TRIGGER IF EXISTS trg_announcements_touch_updated_at ON public.announcements;
 CREATE TRIGGER trg_announcements_touch_updated_at
   BEFORE UPDATE ON public.announcements
   FOR EACH ROW
   EXECUTE FUNCTION public.touch_updated_at();
 
 -- Immutable append-only audit log
-CREATE TABLE public.audit_logs (
+CREATE TABLE IF NOT EXISTS public.audit_logs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   actor_user_id uuid REFERENCES public.profiles (id) ON DELETE SET NULL,
   category public.audit_event_category NOT NULL,
@@ -427,12 +437,13 @@ CREATE TABLE public.audit_logs (
   created_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-CREATE INDEX idx_audit_logs_category_created
+CREATE INDEX IF NOT EXISTS idx_audit_logs_category_created
   ON public.audit_logs (category, created_at DESC);
 
-CREATE INDEX idx_audit_logs_created
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created
   ON public.audit_logs (created_at DESC);
 
+DROP TRIGGER IF EXISTS trg_audit_logs_immutable ON public.audit_logs;
 CREATE TRIGGER trg_audit_logs_immutable
   BEFORE UPDATE OR DELETE ON public.audit_logs
   FOR EACH ROW

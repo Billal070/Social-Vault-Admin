@@ -3,7 +3,7 @@
 -- ============================================================================
 
 -- Metadata table for Credential Vault items (NEVER stores plaintext credentials)
-CREATE TABLE public.vault_items (
+CREATE TABLE IF NOT EXISTS public.vault_items (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   fifo_sequence bigserial NOT NULL UNIQUE,
   product_id uuid NOT NULL REFERENCES public.products (id) ON DELETE RESTRICT,
@@ -38,18 +38,19 @@ CREATE TABLE public.vault_items (
 );
 
 -- Prevent duplicate import of the same stable Sheet record from a sync source
-CREATE UNIQUE INDEX idx_vault_items_sync_source_record_unique
+CREATE UNIQUE INDEX IF NOT EXISTS idx_vault_items_sync_source_record_unique
   ON public.vault_items (sync_source_id, source_record_id)
   WHERE source_record_id IS NOT NULL;
 
 -- Fast FIFO allocation lookup for checkout & dispute replacement
-CREATE INDEX idx_vault_items_fifo_available
+CREATE INDEX IF NOT EXISTS idx_vault_items_fifo_available
   ON public.vault_items (product_id, status, created_at ASC, fifo_sequence ASC);
 
-CREATE INDEX idx_vault_items_writeback_pending
+CREATE INDEX IF NOT EXISTS idx_vault_items_writeback_pending
   ON public.vault_items (sheet_writeback_status, updated_at)
   WHERE sheet_writeback_status IN ('pending', 'failed');
 
+DROP TRIGGER IF EXISTS trg_vault_items_touch_updated_at ON public.vault_items;
 CREATE TRIGGER trg_vault_items_touch_updated_at
   BEFORE UPDATE ON public.vault_items
   FOR EACH ROW
@@ -57,7 +58,7 @@ CREATE TRIGGER trg_vault_items_touch_updated_at
 
 -- Encrypted credential ciphertext table (AES-256-GCM, row-bound AAD = vault_item_id)
 -- RLS enabled in Migration 006 with ZERO client policies (Admin server service_role exclusive)
-CREATE TABLE public.vault_item_secrets (
+CREATE TABLE IF NOT EXISTS public.vault_item_secrets (
   vault_item_id uuid PRIMARY KEY REFERENCES public.vault_items (id) ON DELETE CASCADE,
   ciphertext text NOT NULL,
   iv text NOT NULL,
@@ -67,9 +68,10 @@ CREATE TABLE public.vault_item_secrets (
   updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-CREATE INDEX idx_vault_item_secrets_key_version
+CREATE INDEX IF NOT EXISTS idx_vault_item_secrets_key_version
   ON public.vault_item_secrets (key_version);
 
+DROP TRIGGER IF EXISTS trg_vault_item_secrets_touch_updated_at ON public.vault_item_secrets;
 CREATE TRIGGER trg_vault_item_secrets_touch_updated_at
   BEFORE UPDATE ON public.vault_item_secrets
   FOR EACH ROW

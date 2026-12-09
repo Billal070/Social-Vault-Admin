@@ -2,7 +2,7 @@
 -- Migration 002: Profiles, Single-Owner Guard, USD Wallets & Platform Settings
 -- ============================================================================
 
-CREATE TABLE public.profiles (
+CREATE TABLE IF NOT EXISTS public.profiles (
   id uuid PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE,
   email text NOT NULL,
   display_name text NOT NULL DEFAULT '',
@@ -13,29 +13,46 @@ CREATE TABLE public.profiles (
 );
 
 -- Enforce single Owner/Super Admin at launch
-CREATE UNIQUE INDEX idx_profiles_single_owner
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_single_owner
   ON public.profiles (role)
   WHERE role = 'owner';
 
-CREATE UNIQUE INDEX idx_profiles_email_lower_unique
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_email_lower_unique
   ON public.profiles (lower(btrim(email)));
 
+DROP TRIGGER IF EXISTS trg_profiles_touch_updated_at ON public.profiles;
 CREATE TRIGGER trg_profiles_touch_updated_at
   BEFORE UPDATE ON public.profiles
   FOR EACH ROW
   EXECUTE FUNCTION public.touch_updated_at();
 
--- Prevent buyers or client sessions from escalating role, standing, or email
+-- Prevent buyers or client sessions from escalating role, standing, or email.
+-- SECURITY INVOKER: current_user reflects the true invoking database role.
+-- Reads both request.jwt.claim.role and request.jwt.claims JSON (PostgREST v12+).
 CREATE OR REPLACE FUNCTION public.guard_profile_privileged_columns()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 DECLARE
-  jwt_role text := pg_catalog.current_setting('request.jwt.claim.role', true);
+  v_jwt_role text;
+  v_claims_text text;
 BEGIN
-  -- Allow postgres/service_role migrations and server-side administrative routines
-  IF jwt_role IS NULL OR jwt_role = 'service_role' OR current_user IN ('postgres', 'supabase_admin') THEN
+  v_jwt_role := NULLIF(pg_catalog.current_setting('request.jwt.claim.role', true), '');
+  v_claims_text := NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '');
+  IF v_jwt_role IS NULL AND v_claims_text IS NOT NULL THEN
+    v_jwt_role := NULLIF(v_claims_text::jsonb ->> 'role', '');
+  END IF;
+
+  -- Allow ONLY verified PostgREST service_role OR direct DB admin sessions (SQL Editor/migrations)
+  -- Never allow authenticated/anon HTTP sessions to bypass privileged column checks.
+  IF (current_user = 'service_role' AND v_jwt_role = 'service_role')
+     OR (
+       current_user IN ('postgres', 'supabase_admin')
+       AND session_user IN ('postgres', 'supabase_admin')
+       AND v_jwt_role IS NULL
+       AND v_claims_text IS NULL
+     ) THEN
     RETURN NEW;
   END IF;
 
@@ -58,19 +75,21 @@ BEGIN
 END;
 $$;
 
+DROP TRIGGER IF EXISTS trg_profiles_guard_privileged ON public.profiles;
 CREATE TRIGGER trg_profiles_guard_privileged
   BEFORE UPDATE ON public.profiles
   FOR EACH ROW
   EXECUTE FUNCTION public.guard_profile_privileged_columns();
 
 -- USD-only Wallet Balance (stored strictly as non-negative integer cents)
-CREATE TABLE public.wallets (
+CREATE TABLE IF NOT EXISTS public.wallets (
   user_id uuid PRIMARY KEY REFERENCES public.profiles (id) ON DELETE CASCADE,
   balance_usd_cents bigint NOT NULL DEFAULT 0 CHECK (balance_usd_cents >= 0),
   created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
   updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
+DROP TRIGGER IF EXISTS trg_wallets_touch_updated_at ON public.wallets;
 CREATE TRIGGER trg_wallets_touch_updated_at
   BEFORE UPDATE ON public.wallets
   FOR EACH ROW
@@ -103,13 +122,14 @@ BEGIN
 END;
 $$;
 
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW
   EXECUTE FUNCTION public.handle_new_auth_user();
 
 -- Singleton Platform Settings (Owner-only direct access; safe subset via RPC)
-CREATE TABLE public.platform_settings (
+CREATE TABLE IF NOT EXISTS public.platform_settings (
   id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   marketplace_name text NOT NULL DEFAULT 'Social Vault',
   support_email text NOT NULL DEFAULT 'support@socialvault.example',
@@ -130,6 +150,7 @@ CREATE TABLE public.platform_settings (
   updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
+DROP TRIGGER IF EXISTS trg_platform_settings_touch_updated_at ON public.platform_settings;
 CREATE TRIGGER trg_platform_settings_touch_updated_at
   BEFORE UPDATE ON public.platform_settings
   FOR EACH ROW
