@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { LifeBuoy, MessageSquare, Send, User } from 'lucide-react';
+import { CheckCircle2, LifeBuoy, MessageSquare, Send, User } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -15,13 +15,15 @@ import {
   SearchInput,
   SegmentedFilter,
 } from '@/components/admin/shared';
-import { useSupportTicketsQuery } from '@/lib/queries/admin-queries';
 import {
-  ticketReplySchema,
-  type TicketReplyFormValues,
-} from '@/lib/schemas/admin';
+  useSendTicketReplyMutation,
+  useSupportTicketsQuery,
+  useTicketMessagesQuery,
+} from '@/lib/queries/admin-queries';
+import { ticketReplySchema, type TicketReplyFormValues } from '@/lib/schemas/admin';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 import type { TicketStatus } from '@/lib/types/admin';
+import { cn } from '@/lib/utils';
 
 const STATUS_OPTIONS: { label: string; value: TicketStatus | 'all' }[] = [
   { label: 'All', value: 'all' },
@@ -33,21 +35,60 @@ const STATUS_OPTIONS: { label: string; value: TicketStatus | 'all' }[] = [
 export function SupportView() {
   const [search, setSearch] = React.useState('');
   const [status, setStatus] = React.useState<TicketStatus | 'all'>('open');
+  const [selectedTicketId, setSelectedTicketId] = React.useState<string | null>(null);
 
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const { data, isPending } = useSupportTicketsQuery({ search, status });
   const isLoading = isPending || previewSkeletons;
+  const isConnected = data?.meta.backendStatus === 'connected';
+
+  const tickets = data?.items ?? [];
+  const selectedTicket = tickets.find((t) => t.id === selectedTicketId) ?? tickets[0] ?? null;
+  const activeTicketId = selectedTicket?.id ?? null;
+
+  const messagesQuery = useTicketMessagesQuery(activeTicketId);
+  const replyMutation = useSendTicketReplyMutation();
 
   const replyForm = useForm<TicketReplyFormValues>({
     resolver: zodResolver(ticketReplySchema),
     defaultValues: { body: '' },
   });
 
-  const handleReplySubmit = () => {
-    toast.info('Reply schema validated', {
-      description:
-        'Select an active buyer ticket once Supabase PostgreSQL messaging is connected.',
+  const handleReplySubmit = async (values: TicketReplyFormValues) => {
+    if (!activeTicketId) {
+      toast.info('Reply schema validated', {
+        description:
+          'Select an active buyer ticket once Supabase PostgreSQL messaging is connected.',
+      });
+      return;
+    }
+
+    const res = await replyMutation.mutateAsync({
+      ticketId: activeTicketId,
+      body: values.body,
+      nextStatus: 'awaiting_buyer',
     });
+
+    if (res.ok) {
+      toast.success('Reply sent to buyer');
+      replyForm.reset();
+    } else {
+      toast.error('Failed to send reply', { description: res.message });
+    }
+  };
+
+  const handleMarkResolved = async () => {
+    if (!activeTicketId) return;
+    const res = await replyMutation.mutateAsync({
+      ticketId: activeTicketId,
+      body: 'Ticket marked resolved by Social Vault Support.',
+      nextStatus: 'resolved',
+    });
+    if (res.ok) {
+      toast.success('Ticket marked resolved');
+    } else {
+      toast.error('Action failed', { description: res.message });
+    }
   };
 
   return (
@@ -57,7 +98,10 @@ export function SupportView() {
         description="Split-pane buyer support workspace for order assistance, crypto deposit follow-ups, and warranty inquiries."
       />
 
-      <BackendNoticeLine text="Buyer conversations and linked order/wallet context load once Supabase PostgreSQL messaging tables are connected." />
+      <BackendNoticeLine
+        connected={isConnected}
+        text="Buyer conversations and linked order/wallet context load directly from Supabase PostgreSQL messaging tables."
+      />
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <SearchInput
@@ -90,6 +134,36 @@ export function SupportView() {
                 </div>
               ))}
             </div>
+          ) : tickets.length > 0 ? (
+            <div className="divide-y divide-border">
+              {tickets.map((ticket) => {
+                const active = ticket.id === activeTicketId;
+                return (
+                  <button
+                    key={ticket.id}
+                    type="button"
+                    onClick={() => setSelectedTicketId(ticket.id)}
+                    className={cn(
+                      'w-full text-left px-4 py-3.5 transition-colors hover:bg-muted/50 cursor-pointer',
+                      active && 'bg-accent/60'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-foreground truncate">
+                        {ticket.subject}
+                      </span>
+                      <span className="font-mono text-[10px] uppercase text-muted-foreground shrink-0">
+                        {ticket.priority}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-muted-foreground truncate">
+                      {ticket.buyerEmail}
+                      {ticket.orderReference ? ` · ${ticket.orderReference}` : ''}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           ) : (
             <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-muted/60 text-muted-foreground">
@@ -107,19 +181,59 @@ export function SupportView() {
 
         {/* Center Conversation Thread */}
         <div className="flex flex-col justify-between border-b border-border lg:col-span-5 lg:border-b-0 lg:border-r">
-          <div className="border-b border-border px-4 py-3 text-xs font-medium text-muted-foreground">
-            Conversation Thread
+          <div className="flex items-center justify-between border-b border-border px-4 py-3 text-xs font-medium text-muted-foreground">
+            <span>Conversation Thread</span>
+            {selectedTicket && selectedTicket.status !== 'resolved' && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-[11px]"
+                disabled={replyMutation.isPending}
+                onClick={handleMarkResolved}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Mark Resolved</span>
+              </Button>
+            )}
           </div>
 
-          <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
-            <MessageSquare className="h-5 w-5 text-muted-foreground" />
-            <p className="mt-3 text-sm font-medium text-foreground">
-              Select a ticket to inspect messages
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground max-w-xs">
-              Owner replies are sent to buyers without exposing internal vault batches or inventory sourcing notes.
-            </p>
-          </div>
+          {selectedTicket ? (
+            <div className="flex-1 space-y-3 overflow-y-auto p-4 max-h-[340px]">
+              {(messagesQuery.data ?? []).map((msg) => (
+                <div
+                  key={msg.id}
+                  className={cn(
+                    'rounded-lg border p-3 text-xs',
+                    msg.senderRole === 'owner'
+                      ? 'ml-6 border-primary/25 bg-accent/50'
+                      : 'mr-6 border-border bg-muted/30'
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground mb-1">
+                    <span className="font-medium text-foreground">
+                      {msg.senderRole === 'owner' ? 'Owner Support' : msg.senderEmail}
+                    </span>
+                    <span className="font-mono">
+                      {new Date(msg.createdAt).toLocaleTimeString()}
+                    </span>
+                  </div>
+                  <p className="text-foreground whitespace-pre-wrap">{msg.body}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+              <MessageSquare className="h-5 w-5 text-muted-foreground" />
+              <p className="mt-3 text-sm font-medium text-foreground">
+                Select a ticket to inspect messages
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground max-w-xs">
+                Owner replies are sent to buyers without exposing internal vault batches or
+                inventory sourcing notes.
+              </p>
+            </div>
+          )}
 
           <form
             onSubmit={replyForm.handleSubmit(handleReplySubmit)}
@@ -128,7 +242,7 @@ export function SupportView() {
           >
             <Textarea
               rows={2}
-              placeholder="Draft a buyer-safe reply (requires an active ticket once connected)..."
+              placeholder="Draft a buyer-safe reply..."
               aria-label="Reply to support ticket"
               {...replyForm.register('body')}
             />
@@ -137,9 +251,15 @@ export function SupportView() {
               <span className="text-[11px] text-muted-foreground">
                 Never paste raw credentials or internal Sheet links in support replies.
               </span>
-              <Button type="submit" size="sm" variant="outline" className="h-8">
+              <Button
+                type="submit"
+                size="sm"
+                variant={selectedTicket ? 'default' : 'outline'}
+                disabled={replyMutation.isPending}
+                className="h-8"
+              >
                 <Send className="h-3.5 w-3.5" />
-                <span>Validate Reply</span>
+                <span>{selectedTicket ? 'Send Reply' : 'Validate Reply'}</span>
               </Button>
             </div>
           </form>
@@ -153,20 +273,28 @@ export function SupportView() {
           <div className="p-4 space-y-4">
             <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
               <User className="h-4 w-4 shrink-0" />
-              <span>No buyer selected</span>
+              <span className="truncate text-foreground">
+                {selectedTicket ? selectedTicket.buyerEmail : 'No buyer selected'}
+              </span>
             </div>
             <div className="space-y-2.5 border-t border-border pt-4 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">USD Wallet Balance</span>
-                <span className="font-mono tabular-nums text-foreground">—</span>
+                <span className="text-muted-foreground">Ticket Status</span>
+                <span className="capitalize text-foreground">
+                  {selectedTicket ? selectedTicket.status.replace('_', ' ') : '—'}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Linked Order</span>
-                <span className="font-mono text-foreground">—</span>
+                <span className="font-mono text-foreground">
+                  {selectedTicket?.orderReference ?? '—'}
+                </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Account Standing</span>
-                <span className="text-foreground">—</span>
+                <span className="text-muted-foreground">Priority</span>
+                <span className="capitalize text-foreground">
+                  {selectedTicket?.priority ?? '—'}
+                </span>
               </div>
             </div>
           </div>

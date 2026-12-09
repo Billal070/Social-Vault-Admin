@@ -269,12 +269,18 @@ export function FieldError({ message }: { message?: string }) {
   );
 }
 
-export function BackendNoticeLine({ text }: { text: string }) {
+export function BackendNoticeLine({
+  text,
+  connected = false,
+}: {
+  text: string;
+  connected?: boolean;
+}) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/45 px-4 py-2.5 text-xs text-muted-foreground">
       <span>{text}</span>
       <span className="font-mono text-[11px] text-foreground/80">
-        Supabase backend: not connected
+        {connected ? 'Supabase backend: connected' : 'Supabase backend: not connected'}
       </span>
     </div>
   );

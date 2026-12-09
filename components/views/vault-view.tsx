@@ -2,15 +2,27 @@
 
 import * as React from 'react';
 import {
+  Eye,
   FileKey2,
   FileSpreadsheet,
   KeyRound,
   Lock,
+  RefreshCw,
   ShieldAlert,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -26,6 +38,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { TableCell, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -35,15 +48,17 @@ import {
   SegmentedFilter,
 } from '@/components/admin/shared';
 import {
+  useImportVaultBatchMutation,
   useInventorySyncSourcesQuery,
+  useProductsQuery,
+  useRevealVaultSecretMutation,
+  useRotateVaultKeysMutation,
+  useTriggerGoogleSheetSyncMutation,
   useVaultItemsQuery,
 } from '@/lib/queries/admin-queries';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
-import type { VaultItemStatus } from '@/lib/types/admin';
-import {
-  VAULT_TEMPLATES,
-  validateVaultBatchLines,
-} from '@/lib/vault/parser';
+import type { VaultItemStatus, VaultItemSummary, VaultSecretPayload } from '@/lib/types/admin';
+import { VAULT_TEMPLATES, validateVaultBatchLines } from '@/lib/vault/parser';
 
 const VAULT_STATUS_OPTIONS: { label: string; value: VaultItemStatus | 'all' }[] = [
   { label: 'All', value: 'all' },
@@ -69,21 +84,38 @@ const SYNC_COLUMNS = [
   { key: 'category', label: 'Target Category' },
   { key: 'syncedAt', label: 'Last Sync' },
   { key: 'status', label: 'State' },
+  { key: 'actions', label: 'Action', align: 'right' as const },
 ];
 
 export function VaultView() {
   const [search, setSearch] = React.useState('');
   const [status, setStatus] = React.useState<VaultItemStatus | 'all'>('all');
   const [validatorOpen, setValidatorOpen] = React.useState(false);
+  const [selectedProductId, setSelectedProductId] = React.useState('');
+  const [batchCode, setBatchCode] = React.useState('');
 
-  // Ephemeral in-memory state ONLY. Never stored in localStorage, sessionStorage, Zustand, or logs.
-  const [templateId, setTemplateId] = React.useState<string>(VAULT_TEMPLATES[1].id);
+  // Ephemeral in-memory state ONLY. Never stored in browser storage, Zustand, or logs.
+  const [templateId, setTemplateId] = React.useState<'fb-standard-4' | 'fb-2fa-5' | 'fb-full-6'>(
+    'fb-2fa-5'
+  );
   const [ephemeralRawInput, setEphemeralRawInput] = React.useState('');
+
+  // Protected Reveal dialog state (strictly ephemeral memory)
+  const [revealTarget, setRevealTarget] = React.useState<VaultItemSummary | null>(null);
+  const [revealReason, setRevealReason] = React.useState('');
+  const [revealedSecret, setRevealedSecret] = React.useState<VaultSecretPayload | null>(null);
 
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const vaultQuery = useVaultItemsQuery({ search, status });
   const syncQuery = useInventorySyncSourcesQuery();
+  const productsQuery = useProductsQuery({ status: 'all' });
 
+  const importMutation = useImportVaultBatchMutation();
+  const revealMutation = useRevealVaultSecretMutation();
+  const rotateKeysMutation = useRotateVaultKeysMutation();
+  const syncSheetMutation = useTriggerGoogleSheetSyncMutation();
+
+  const isConnected = vaultQuery.data?.meta.backendStatus === 'connected';
   const selectedTemplate =
     VAULT_TEMPLATES.find((item) => item.id === templateId) ?? VAULT_TEMPLATES[0];
 
@@ -92,17 +124,24 @@ export function VaultView() {
     [ephemeralRawInput, selectedTemplate]
   );
 
-  // Automatically wipe ephemeral sensitive buffer on drawer close or component unmount.
   const handleValidatorOpenChange = (open: boolean) => {
     if (!open) {
       setEphemeralRawInput('');
+      setBatchCode('');
     }
     setValidatorOpen(open);
+  };
+
+  const handleCloseReveal = () => {
+    setRevealTarget(null);
+    setRevealReason('');
+    setRevealedSecret(null);
   };
 
   React.useEffect(() => {
     return () => {
       setEphemeralRawInput('');
+      setRevealedSecret(null);
     };
   }, []);
 
@@ -111,25 +150,110 @@ export function VaultView() {
     toast.info('Sensitive buffer cleared from memory');
   };
 
+  const handleEncryptedImport = async () => {
+    if (!selectedProductId) {
+      toast.error('Select a target product before encrypting and importing.');
+      return;
+    }
+    if (validationSummary.validCount === 0 || validationSummary.invalidCount > 0) {
+      toast.error('Fix all format errors before importing.');
+      return;
+    }
+
+    const res = await importMutation.mutateAsync({
+      productId: selectedProductId,
+      templateId,
+      batchCode: batchCode.trim() || undefined,
+      rawLines: ephemeralRawInput,
+    });
+
+    if (res.ok) {
+      toast.success(`Encrypted & imported ${res.data.importedCount} vault item(s)`, {
+        description: `Batch code: ${res.data.batchCode}`,
+      });
+      handleValidatorOpenChange(false);
+    } else {
+      toast.info('Encrypted batch import status', { description: res.message });
+    }
+  };
+
+  const handleRevealSubmit = async () => {
+    if (!revealTarget || revealReason.trim().length < 5) {
+      toast.error('Enter an audit reason (minimum 5 characters).');
+      return;
+    }
+
+    const res = await revealMutation.mutateAsync({
+      vaultItemId: revealTarget.id,
+      reason: revealReason.trim(),
+    });
+
+    if (res.ok) {
+      setRevealedSecret(res.data);
+      toast.success('Credential decrypted (critical audit log recorded)');
+    } else {
+      toast.error('Reveal denied', { description: res.message });
+    }
+  };
+
+  const handleRotateKeys = async () => {
+    const res = await rotateKeysMutation.mutateAsync();
+    if (res.ok) {
+      toast.success(
+        `Rotated ${res.data.rotatedCount} secret(s) to Key v${res.data.activeKeyVersion}`,
+        {
+          description: `${res.data.remainingOldVersionCount} old-version secret(s) remaining.`,
+        }
+      );
+    } else {
+      toast.info('Key rotation status', { description: res.message });
+    }
+  };
+
+  const handleTriggerSheetSync = async (syncSourceId: string) => {
+    const res = await syncSheetMutation.mutateAsync(syncSourceId);
+    if (res.ok) {
+      toast.success(`Imported ${res.data.imported} row(s) from Google Sheets`, {
+        description: `Scanned ${res.data.scanned}, skipped ${res.data.skipped}, failed ${res.data.failed}.`,
+      });
+    } else {
+      toast.error('Google Sheets sync failed', { description: res.message });
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Credential Vault"
         description="High-sensitivity inventory management for social accounts, paired emails, recovery data, and 2FA secrets. Protected reveal and export require server-side authorization."
         actions={
-          <Button
-            type="button"
-            size="sm"
-            className="h-9"
-            onClick={() => setValidatorOpen(true)}
-          >
-            <KeyRound className="h-4 w-4" />
-            <span>Validate Batch Format</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isConnected && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9"
+                disabled={rotateKeysMutation.isPending}
+                onClick={handleRotateKeys}
+              >
+                <RefreshCw className="h-4 w-4" />
+                <span>Rotate Keys</span>
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              className="h-9"
+              onClick={() => setValidatorOpen(true)}
+            >
+              <KeyRound className="h-4 w-4" />
+              <span>{isConnected ? 'Import & Encrypt Batch' : 'Validate Batch Format'}</span>
+            </Button>
+          </div>
         }
       />
 
-      {/* Explicit Credential Security Posture Banner */}
       <div className="rounded-xl border border-border bg-card p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-3">
@@ -138,10 +262,13 @@ export function VaultView() {
             </div>
             <div className="space-y-1">
               <h2 className="text-sm font-semibold text-foreground">
-                Minimum Exposure & Encryption Architecture
+                Minimum Exposure & AES-256-GCM Encryption Architecture
               </h2>
               <p className="text-xs leading-relaxed text-muted-foreground max-w-3xl">
-                Raw usernames, passwords, email logins, recovery keys, and 2FA secrets are never returned in list queries, never cached in browser storage, and never written to client logs. Future Supabase integration enforces encryption at rest, Owner-only server authorization, protected reveal/export actions, and mandatory audit logging on every access.
+                Raw usernames, passwords, email logins, recovery keys, and 2FA secrets are never
+                returned in list queries, never cached in browser storage, and never written to
+                client logs. Server-side AES-256-GCM encryption uses random 12-byte IVs, row-bound
+                AAD, and mandatory critical audit logging before every reveal or export.
               </p>
             </div>
           </div>
@@ -188,10 +315,52 @@ export function VaultView() {
                 onClick={() => setValidatorOpen(true)}
               >
                 <KeyRound className="h-4 w-4" />
-                <span>Open In-Memory Format Validator</span>
+                <span>
+                  {isConnected ? 'Import Encrypted Batch' : 'Open In-Memory Format Validator'}
+                </span>
               </Button>
             }
-          />
+          >
+            {vaultQuery.data?.items.map((item) => (
+              <TableRow key={item.id}>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {item.id.slice(0, 8)}
+                </TableCell>
+                <TableCell className="text-sm font-medium text-foreground">
+                  {item.productTitle}
+                </TableCell>
+                <TableCell className="text-xs text-muted-foreground">
+                  <span className="font-mono text-foreground">{item.batchCode}</span> ·{' '}
+                  {item.sourceType === 'google_sheets' ? 'Google Sheets' : 'Manual Batch'}
+                </TableCell>
+                <TableCell className="font-mono text-xs text-foreground">
+                  {item.maskedIdentifier}
+                </TableCell>
+                <TableCell className="text-xs text-muted-foreground">
+                  {item.hasPrivateDeliveryFile ? 'Delivered XLSX' : '—'}
+                </TableCell>
+                <TableCell className="text-xs font-medium capitalize text-foreground">
+                  {item.status}
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      setRevealTarget(item);
+                      setRevealReason('');
+                      setRevealedSecret(null);
+                    }}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>Audit Reveal</span>
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </DataTablePanel>
         </TabsContent>
 
         <TabsContent value="sources" className="space-y-4">
@@ -200,11 +369,13 @@ export function VaultView() {
               <div className="flex items-center gap-2">
                 <FileSpreadsheet className="h-4 w-4 text-primary" />
                 <h3 className="text-sm font-semibold text-foreground">
-                  Google Sheets Inventory Integration (Internal Only)
+                  Two-Way Google Sheets Sync (Internal Only)
                 </h3>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Prepared for future server-side sync from private Owner Google Sheets into encrypted Supabase vault rows. Sheet identifiers, sync status, and column mappings are strictly internal and never exposed to buyer-facing pages.
+                Imports rows with mandatory stable source record IDs and HMAC fingerprints into
+                encrypted Supabase vault records, and safely writes back Sold, Order ID, and Buyer
+                ID cells only after fingerprint verification.
               </p>
             </div>
 
@@ -216,7 +387,8 @@ export function VaultView() {
                 </h3>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Supports attaching private downloadable asset files (such as encrypted cookies, backup kits, or structured credential documents) stored in private server buckets with authorized, expiring delivery access—never public URLs.
+                Generates deterministic per-order XLSX workbooks stored in the private Supabase
+                Storage bucket with composite order-ownership RLS and short-lived signed downloads.
               </p>
             </div>
           </div>
@@ -228,17 +400,49 @@ export function VaultView() {
             emptyIcon={FileSpreadsheet}
             emptyTitle="No Google Sheets inventory sources configured"
             emptyDescription="Once server-side Google Sheets integration is connected, mapped tabs and sync runs will appear here for Owner review."
-          />
+          >
+            {syncQuery.data?.items.map((src) => (
+              <TableRow key={src.id}>
+                <TableCell className="text-sm font-medium text-foreground">{src.label}</TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {src.spreadsheetRef.slice(0, 12)}… / {src.sheetTabName}
+                </TableCell>
+                <TableCell className="text-xs text-foreground">{src.targetCategoryName}</TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {src.lastSyncedAt ? new Date(src.lastSyncedAt).toLocaleString() : 'Never'}
+                </TableCell>
+                <TableCell className="text-xs font-medium capitalize text-foreground">
+                  {src.status}
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    disabled={syncSheetMutation.isPending}
+                    onClick={() => handleTriggerSheetSync(src.id)}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Sync Now</span>
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </DataTablePanel>
         </TabsContent>
       </Tabs>
 
-      {/* Local Ephemeral Batch Format Validator Drawer */}
+      {/* Local Ephemeral Validator & Server-Side Encrypted Batch Import Drawer */}
       <Sheet open={validatorOpen} onOpenChange={handleValidatorOpenChange}>
-        <SheetContent side="right" className="sm:max-w-xl">
+        <SheetContent side="right" className="sm:max-w-xl overflow-y-auto">
           <SheetHeader>
-            <SheetTitle>Local Credential Format Validator</SheetTitle>
+            <SheetTitle>
+              {isConnected ? 'Validate & Encrypt Vault Batch' : 'Local Credential Format Validator'}
+            </SheetTitle>
             <SheetDescription>
-              Check line structure in memory before future encrypted upload. Nothing typed here is saved to browser storage, logged, or transmitted.
+              Check line structure in memory before server-side AES-256-GCM encryption. Nothing
+              typed here is ever saved to browser storage or client logs.
             </SheetDescription>
           </SheetHeader>
 
@@ -246,13 +450,49 @@ export function VaultView() {
             <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <span>
-                Transient memory only: closing this drawer or clicking Clear Sensitive Buffer immediately wipes the input. Diagnostics display masked identifiers only.
+                Transient memory only: closing this drawer or clicking Clear Sensitive Buffer
+                immediately wipes the input. Diagnostics display masked identifiers only.
               </span>
             </div>
 
+            {isConnected && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Target Product</Label>
+                  <Select value={selectedProductId} onValueChange={setSelectedProductId}>
+                    <SelectTrigger aria-label="Target Product">
+                      <SelectValue placeholder="Select product..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(productsQuery.data?.items ?? []).map((prod) => (
+                        <SelectItem key={prod.id} value={prod.id}>
+                          {prod.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="vault-batch-code">Batch Code (Optional)</Label>
+                  <Input
+                    id="vault-batch-code"
+                    value={batchCode}
+                    onChange={(e) => setBatchCode(e.target.value)}
+                    placeholder="Auto-generated if blank"
+                    className="font-mono text-xs"
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <Label>Expected Credential Template</Label>
-              <Select value={templateId} onValueChange={setTemplateId}>
+              <Select
+                value={templateId}
+                onValueChange={(val) =>
+                  setTemplateId(val as 'fb-standard-4' | 'fb-2fa-5' | 'fb-full-6')
+                }
+              >
                 <SelectTrigger aria-label="Expected Credential Template">
                   <SelectValue />
                 </SelectTrigger>
@@ -271,7 +511,9 @@ export function VaultView() {
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <Label htmlFor="vault-batch-input">Test Delimited Lines (Synthetic Samples Recommended)</Label>
+                <Label htmlFor="vault-batch-input">
+                  Delimited Credential Lines (Ephemeral Memory)
+                </Label>
                 <Button
                   type="button"
                   variant="ghost"
@@ -347,10 +589,7 @@ export function VaultView() {
               </div>
             )}
 
-            <div className="flex items-center justify-between border-t border-border pt-4">
-              <span className="text-xs text-muted-foreground">
-                Encrypted import requires Supabase backend.
-              </span>
+            <div className="flex items-center justify-between border-t border-border pt-4 gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -358,10 +597,127 @@ export function VaultView() {
               >
                 Close & Wipe Buffer
               </Button>
+              {isConnected ? (
+                <Button
+                  type="button"
+                  disabled={
+                    importMutation.isPending ||
+                    validationSummary.validCount === 0 ||
+                    validationSummary.invalidCount > 0 ||
+                    !selectedProductId
+                  }
+                  onClick={handleEncryptedImport}
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>
+                    {importMutation.isPending
+                      ? 'Encrypting…'
+                      : `Encrypt & Import (${validationSummary.validCount})`}
+                  </span>
+                </Button>
+              ) : (
+                <span className="text-xs text-muted-foreground">
+                  Encrypted import requires Supabase backend.
+                </span>
+              )}
             </div>
           </div>
         </SheetContent>
       </Sheet>
+
+      {/* Protected Audit-Logged Single-Item Credential Reveal Dialog */}
+      <Dialog open={Boolean(revealTarget)} onOpenChange={(open) => !open && handleCloseReveal()}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Protected Credential Reveal</DialogTitle>
+            <DialogDescription>
+              Decrypting this record writes an immutable CRITICAL event to the audit log before
+              plaintext is returned. Closing this modal clears plaintext from memory.
+            </DialogDescription>
+          </DialogHeader>
+
+          {!revealedSecret ? (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs space-y-1">
+                <p className="font-mono text-foreground">
+                  Vault ID: {revealTarget?.id}
+                </p>
+                <p className="text-muted-foreground">
+                  Product: {revealTarget?.productTitle} · Masked: {revealTarget?.maskedIdentifier}
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="reveal-reason">Mandatory Audit Reason</Label>
+                <Textarea
+                  id="reveal-reason"
+                  rows={3}
+                  value={revealReason}
+                  onChange={(e) => setRevealReason(e.target.value)}
+                  placeholder="e.g., Verifying buyer warranty claim for Order SV-..."
+                />
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={handleCloseReveal}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={revealMutation.isPending || revealReason.trim().length < 5}
+                  onClick={handleRevealSubmit}
+                >
+                  <Eye className="h-4 w-4" />
+                  <span>{revealMutation.isPending ? 'Decrypting…' : 'Log & Decrypt'}</span>
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-border bg-muted/40 p-3.5 font-mono text-xs space-y-2 break-all">
+                <div>
+                  <span className="text-muted-foreground">Username: </span>
+                  <span className="text-foreground">{revealedSecret.username}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Password: </span>
+                  <span className="text-foreground">{revealedSecret.password}</span>
+                </div>
+                {revealedSecret.email && (
+                  <div>
+                    <span className="text-muted-foreground">Email: </span>
+                    <span className="text-foreground">{revealedSecret.email}</span>
+                  </div>
+                )}
+                {revealedSecret.emailPassword && (
+                  <div>
+                    <span className="text-muted-foreground">Email Pass: </span>
+                    <span className="text-foreground">{revealedSecret.emailPassword}</span>
+                  </div>
+                )}
+                {revealedSecret.twoFactorSecret && (
+                  <div>
+                    <span className="text-muted-foreground">2FA Secret: </span>
+                    <span className="text-foreground">{revealedSecret.twoFactorSecret}</span>
+                  </div>
+                )}
+                {revealedSecret.recoveryInfo && (
+                  <div>
+                    <span className="text-muted-foreground">Recovery: </span>
+                    <span className="text-foreground">{revealedSecret.recoveryInfo}</span>
+                  </div>
+                )}
+              </div>
+              <p className="font-mono text-[11px] text-muted-foreground">
+                Audit Log ID: {revealedSecret.auditLogId}
+              </p>
+              <DialogFooter>
+                <Button type="button" onClick={handleCloseReveal}>
+                  Close & Wipe Plaintext
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

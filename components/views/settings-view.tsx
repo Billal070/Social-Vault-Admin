@@ -79,9 +79,42 @@ export function SettingsView() {
     },
   });
 
+  const isConnected = settingsQuery.data?.backendStatus === 'connected';
+  const hydratedStamp = settingsQuery.dataUpdatedAt;
+
+  React.useEffect(() => {
+    if (isConnected && settingsQuery.data?.settings) {
+      const s = settingsQuery.data.settings;
+      form.reset({
+        marketplaceName: s.marketplaceName,
+        supportEmail: s.supportEmail,
+        timezone: s.timezone,
+        acceptedCryptoAssets: s.acceptedCryptoAssets,
+        minCryptoDepositUsd: s.minCryptoDepositUsd,
+        maxCryptoDepositUsd: s.maxCryptoDepositUsd,
+        defaultCredentialDelimiter:
+          s.defaultCredentialDelimiter === ':' ||
+          s.defaultCredentialDelimiter === ';' ||
+          s.defaultCredentialDelimiter === '|'
+            ? s.defaultCredentialDelimiter
+            : '|',
+        defaultWarrantyHours: s.defaultWarrantyHours,
+        privateFileRetentionDays: s.privateFileRetentionDays,
+        googleSheetsSyncEnabled: s.googleSheetsSyncEnabled,
+        ownerDisplayName: s.ownerDisplayName,
+        ownerEmail: s.ownerEmail,
+        sessionTimeoutMinutes: s.sessionTimeoutMinutes,
+        optionalTwoFactorEnabled: s.optionalTwoFactorEnabled,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConnected, hydratedStamp]);
+
   const onSubmit = async (values: PlatformSettingsFormValues) => {
     const result = await saveMutation.mutateAsync(values);
-    if (!result.ok) {
+    if (result.ok) {
+      toast.success('Platform settings saved to Supabase');
+    } else {
       toast.info('Settings schema validated', {
         description: result.message,
       });
@@ -103,13 +136,18 @@ export function SettingsView() {
             onClick={form.handleSubmit(onSubmit)}
           >
             <Save className="h-4 w-4" />
-            <span>Validate Settings</span>
+            <span>{isConnected ? 'Save Settings' : 'Validate Settings'}</span>
           </Button>
         }
       />
 
       <BackendNoticeLine
-        text={`Loaded default development configuration (${settingsQuery.data?.backendStatus ?? 'unconfigured'}). Changes validate locally without writing to a database yet.`}
+        connected={isConnected}
+        text={
+          isConnected
+            ? 'Connected to Supabase platform_settings table. Changes are audit-logged on save.'
+            : 'Loaded default development configuration (unconfigured). Changes validate locally without writing to a database yet.'
+        }
       />
 
       <form onSubmit={form.handleSubmit(onSubmit)} noValidate>

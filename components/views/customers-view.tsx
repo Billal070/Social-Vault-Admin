@@ -2,6 +2,15 @@
 
 import * as React from 'react';
 import { Users } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { TableCell, TableRow } from '@/components/ui/table';
 import {
   BackendNoticeLine,
   DataTablePanel,
@@ -9,7 +18,11 @@ import {
   SearchInput,
   SegmentedFilter,
 } from '@/components/admin/shared';
-import { useCustomersQuery } from '@/lib/queries/admin-queries';
+import {
+  useCustomersQuery,
+  useUpdateCustomerStandingMutation,
+} from '@/lib/queries/admin-queries';
+import { formatUsdCents } from '@/lib/format/currency';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 import type { CustomerStanding } from '@/lib/types/admin';
 
@@ -35,6 +48,21 @@ export function CustomersView() {
 
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const { data, isPending } = useCustomersQuery({ search, standing });
+  const updateStandingMutation = useUpdateCustomerStandingMutation();
+
+  const isConnected = data?.meta.backendStatus === 'connected';
+
+  const handleStandingChange = async (customerId: string, nextStanding: CustomerStanding) => {
+    const res = await updateStandingMutation.mutateAsync({
+      customerId,
+      standing: nextStanding,
+    });
+    if (res.ok) {
+      toast.success(`Buyer standing updated to ${nextStanding}`);
+    } else {
+      toast.error('Standing update failed', { description: res.message });
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -43,7 +71,10 @@ export function CustomersView() {
         description="Inspect buyer accounts, USD wallet balances, lifetime purchase history, and account standing controls."
       />
 
-      <BackendNoticeLine text="Buyer records are sourced from the shared Social Vault Supabase PostgreSQL database once connected." />
+      <BackendNoticeLine
+        connected={isConnected}
+        text="Buyer records are sourced from the shared Social Vault Supabase PostgreSQL database."
+      />
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <SearchInput
@@ -67,7 +98,45 @@ export function CustomersView() {
         emptyIcon={Users}
         emptyTitle="No buyer accounts loaded yet"
         emptyDescription="Registered Social Vault marketplace buyers, their USD wallet balances, and order metrics will populate here once connected to Supabase."
-      />
+      >
+        {data?.items.map((customer) => (
+          <TableRow key={customer.id}>
+            <TableCell>
+              <div className="text-sm font-medium text-foreground">{customer.displayName}</div>
+              <div className="text-xs text-muted-foreground">{customer.email}</div>
+            </TableCell>
+            <TableCell>
+              <Select
+                value={customer.standing}
+                onValueChange={(val) =>
+                  handleStandingChange(customer.id, val as CustomerStanding)
+                }
+              >
+                <SelectTrigger className="h-7 w-28 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="restricted">Restricted</SelectItem>
+                  <SelectItem value="suspended">Suspended</SelectItem>
+                </SelectContent>
+              </Select>
+            </TableCell>
+            <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
+              {formatUsdCents(customer.walletBalanceUsdCents)}
+            </TableCell>
+            <TableCell className="text-right font-mono text-xs tabular-nums">
+              {customer.orderCount}
+            </TableCell>
+            <TableCell className="text-right font-mono text-xs tabular-nums">
+              {formatUsdCents(customer.lifetimeSpendUsdCents)}
+            </TableCell>
+            <TableCell className="font-mono text-xs text-muted-foreground">
+              {new Date(customer.createdAt).toLocaleDateString()}
+            </TableCell>
+          </TableRow>
+        ))}
+      </DataTablePanel>
     </div>
   );
 }

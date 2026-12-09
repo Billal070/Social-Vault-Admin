@@ -23,6 +23,18 @@ export function parseUsdInputToCents(raw: string): number | null {
   return Math.round(parsed * 100);
 }
 
+export function parseUsdToCents(raw: string): number | null {
+  const cents = parseUsdInputToCents(raw);
+  if (cents === null || cents < 0) {
+    return null;
+  }
+  return cents;
+}
+
+export function parseSignedUsdToCents(raw: string): number | null {
+  return parseUsdInputToCents(raw);
+}
+
 export function truncateHash(hash: string, prefixLen = 8, suffixLen = 6): string {
   const trimmed = hash.trim();
   if (trimmed.length <= prefixLen + suffixLen + 3) {

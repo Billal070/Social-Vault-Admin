@@ -1,0 +1,126 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { platformSettingsSchema } from '@/lib/schemas/admin';
+import { requireOwnerSession } from '@/lib/server/auth';
+import { createSupabaseServiceClient } from '@/lib/supabase/server';
+import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
+
+function mapSettingsRow(row: Record<string, unknown>) {
+  return {
+    marketplaceName: String(row.marketplace_name ?? 'Social Vault'),
+    supportEmail: String(row.support_email ?? ''),
+    timezone: String(row.timezone ?? 'UTC'),
+    currency: 'USD' as const,
+    acceptedCryptoAssets: String(row.accepted_crypto_assets ?? ''),
+    minCryptoDepositUsd: Number(row.min_crypto_deposit_usd ?? 10),
+    maxCryptoDepositUsd: Number(row.max_crypto_deposit_usd ?? 5000),
+    defaultCredentialDelimiter: String(row.default_credential_delimiter ?? '|'),
+    defaultWarrantyHours: Number(row.default_warranty_hours ?? 24),
+    privateFileRetentionDays: Number(row.private_file_retention_days ?? 30),
+    googleSheetsSyncEnabled: Boolean(row.google_sheets_sync_enabled),
+    ownerDisplayName: String(row.owner_display_name ?? 'Marketplace Owner'),
+    ownerEmail: String(row.owner_email ?? ''),
+    sessionTimeoutMinutes: Number(row.session_timeout_minutes ?? 60),
+    optionalTwoFactorEnabled: Boolean(row.optional_two_factor_enabled),
+  };
+}
+
+export async function GET(req: NextRequest) {
+  const auth = await requireOwnerSession(req);
+  if (!auth.ok) return auth.response;
+
+  const service = createSupabaseServiceClient();
+  const { data, error } = await service
+    .from('platform_settings')
+    .select('*')
+    .eq('id', 1)
+    .single();
+
+  if (error || !data) {
+    return NextResponse.json(
+      { error: 'NOT_FOUND', message: error?.message ?? 'Platform settings row missing.' },
+      { status: 500 }
+    );
+  }
+
+  return NextResponse.json(
+    { settings: mapSettingsRow(data), backendStatus: 'connected' },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
+export async function PUT(req: NextRequest) {
+  const auth = await requireOwnerSession(req);
+  if (!auth.ok) return auth.response;
+
+  const body = await req.json().catch(() => null);
+  const parsed = platformSettingsSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        error: 'VALIDATION_ERROR',
+        message: parsed.error.issues[0]?.message ?? 'Invalid settings values.',
+      },
+      { status: 400 }
+    );
+  }
+
+  const v = parsed.data;
+  if (v.maxCryptoDepositUsd < v.minCryptoDepositUsd) {
+    return NextResponse.json(
+      {
+        error: 'VALIDATION_ERROR',
+        message: 'Maximum crypto deposit USD must be greater than or equal to minimum deposit.',
+      },
+      { status: 400 }
+    );
+  }
+
+  const service = createSupabaseServiceClient();
+  const { data, error } = await service
+    .from('platform_settings')
+    .update({
+      marketplace_name: v.marketplaceName,
+      support_email: v.supportEmail,
+      timezone: v.timezone,
+      accepted_crypto_assets: v.acceptedCryptoAssets,
+      min_crypto_deposit_usd: v.minCryptoDepositUsd,
+      max_crypto_deposit_usd: v.maxCryptoDepositUsd,
+      default_credential_delimiter: v.defaultCredentialDelimiter,
+      default_warranty_hours: v.defaultWarrantyHours,
+      private_file_retention_days: v.privateFileRetentionDays,
+      google_sheets_sync_enabled: v.googleSheetsSyncEnabled,
+      owner_display_name: v.ownerDisplayName,
+      owner_email: v.ownerEmail,
+      session_timeout_minutes: v.sessionTimeoutMinutes,
+      optional_two_factor_enabled: v.optionalTwoFactorEnabled,
+      updated_by: auth.owner.userId,
+    })
+    .eq('id', 1)
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: error?.message ?? 'Failed to save platform settings.' },
+      { status: 500 }
+    );
+  }
+
+  await writeAuditLog({
+    actorUserId: auth.owner.userId,
+    category: 'settings',
+    action: 'platform_settings.updated',
+    targetEntity: 'platform_settings:1',
+    sensitivity: 'elevated',
+    ipAddress: extractRequestIp(req),
+    metadata: {
+      googleSheetsSyncEnabled: v.googleSheetsSyncEnabled,
+      optionalTwoFactorEnabled: v.optionalTwoFactorEnabled,
+    },
+  });
+
+  return NextResponse.json(
+    { ok: true, data: mapSettingsRow(data) },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
+}

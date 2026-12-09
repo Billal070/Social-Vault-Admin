@@ -2,11 +2,12 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import {
   ChevronRight,
   LockKeyhole,
+  LogOut,
   Menu,
   Moon,
   PanelLeftClose,
@@ -17,8 +18,10 @@ import {
   Sun,
   User,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { ADMIN_NAV_SECTIONS, getNavItemByPath } from '@/lib/navigation/nav-config';
+import { isSupabasePublicConfigured } from '@/lib/supabase/config';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 import { Button } from '@/components/ui/button';
 import {
@@ -149,7 +152,9 @@ function SidebarNavContent({
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const currentNav = getNavItemByPath(pathname);
+  const configured = isSupabasePublicConfigured();
 
   const sidebarCollapsed = useWorkspaceStore((state) => state.sidebarCollapsed);
   const toggleSidebarCollapsed = useWorkspaceStore((state) => state.toggleSidebarCollapsed);
@@ -158,6 +163,17 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const setCommandPaletteOpen = useWorkspaceStore((state) => state.setCommandPaletteOpen);
   const theme = useWorkspaceStore((state) => state.theme);
   const toggleTheme = useWorkspaceStore((state) => state.toggleTheme);
+
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      toast.success('Signed out');
+      router.replace('/login');
+      router.refresh();
+    } catch {
+      toast.error('Unable to sign out');
+    }
+  };
 
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
@@ -290,7 +306,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                       Owner / Super Admin
                     </span>
                     <span className="text-[11px] font-normal text-muted-foreground">
-                      Single-owner governance · Auth pending
+                      {configured
+                        ? 'Single-owner governance · Live Auth'
+                        : 'Single-owner governance · Auth pending'}
                     </span>
                   </div>
                 </DropdownMenuLabel>
@@ -308,12 +326,19 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem asChild>
-                  <Link href="/login">
-                    <LockKeyhole className="h-4 w-4 text-muted-foreground" />
-                    <span>Owner Sign-In Preview</span>
-                  </Link>
-                </DropdownMenuItem>
+                {configured ? (
+                  <DropdownMenuItem onSelect={handleSignOut}>
+                    <LogOut className="h-4 w-4 text-muted-foreground" />
+                    <span>Sign Out</span>
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem asChild>
+                    <Link href="/login">
+                      <LockKeyhole className="h-4 w-4 text-muted-foreground" />
+                      <span>Owner Sign-In Preview</span>
+                    </Link>
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

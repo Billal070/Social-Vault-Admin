@@ -1,6 +1,8 @@
 'use client';
 
+import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { AlertTriangle, ArrowLeft, Moon, Shield, Sun } from 'lucide-react';
@@ -13,11 +15,15 @@ import {
   ownerSignInPreviewSchema,
   type OwnerSignInPreviewValues,
 } from '@/lib/schemas/admin';
+import { isSupabasePublicConfigured } from '@/lib/supabase/config';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 
 export function LoginPreviewView() {
+  const router = useRouter();
   const theme = useWorkspaceStore((state) => state.theme);
   const toggleTheme = useWorkspaceStore((state) => state.toggleTheme);
+  const configured = isSupabasePublicConfigured();
+  const [submitting, setSubmitting] = React.useState(false);
 
   const form = useForm<OwnerSignInPreviewValues>({
     resolver: zodResolver(ownerSignInPreviewSchema),
@@ -27,11 +33,42 @@ export function LoginPreviewView() {
     },
   });
 
-  const onSubmit = () => {
-    toast.info('Authentication backend not connected', {
-      description:
-        'Form validation passed. Real single-Owner sign-in will activate once Supabase Auth is wired.',
-    });
+  const onSubmit = async (values: OwnerSignInPreviewValues) => {
+    if (!configured) {
+      toast.info('Supabase authentication not configured', {
+        description:
+          'Add NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY to activate live Owner sign-in.',
+      });
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(values),
+        credentials: 'same-origin',
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        message?: string;
+      };
+      if (!response.ok || !data.ok) {
+        toast.error('Sign-in failed', {
+          description: data.message ?? 'Verify your Owner credentials and role assignment.',
+        });
+        return;
+      }
+
+      toast.success('Signed in as Owner');
+      router.replace('/');
+      router.refresh();
+    } catch {
+      toast.error('Unable to reach authentication server');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -60,18 +97,21 @@ export function LoginPreviewView() {
 
       <main className="flex flex-1 items-center justify-center px-4 py-12">
         <div className="w-full max-w-md space-y-5">
-          {/* Honest Development-Only Auth Notice */}
-          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-foreground">
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <div className="space-y-1">
-                <p className="font-semibold">Development UI Preview Only</p>
-                <p className="leading-relaxed text-muted-foreground">
-                  Supabase Auth is not connected yet. This Admin Panel is not protected by authentication until backend auth and server session guards are implemented.
-                </p>
+          {!configured && (
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-foreground">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div className="space-y-1">
+                  <p className="font-semibold">Backend Environment Not Configured</p>
+                  <p className="leading-relaxed text-muted-foreground">
+                    Supabase environment variables are not set on this deployment yet. Configure
+                    your Development or Production Supabase credentials in Vercel to enable live
+                    single-Owner authentication.
+                  </p>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           <div className="rounded-xl border border-border bg-card p-6 sm:p-7 space-y-6">
             <div className="space-y-1.5">
@@ -83,11 +123,7 @@ export function LoginPreviewView() {
               </p>
             </div>
 
-            <form
-              onSubmit={form.handleSubmit(onSubmit)}
-              className="space-y-4"
-              noValidate
-            >
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
               <div className="space-y-1.5">
                 <Label htmlFor="owner-email">Owner Email</Label>
                 <Input
@@ -112,19 +148,25 @@ export function LoginPreviewView() {
                 <FieldError message={form.formState.errors.password?.message} />
               </div>
 
-              <Button type="submit" className="w-full h-10">
-                Validate Sign-In Form (Backend Pending)
+              <Button type="submit" disabled={submitting} className="w-full h-10">
+                {configured
+                  ? submitting
+                    ? 'Verifying Owner Session…'
+                    : 'Sign In to Social Vault Admin'
+                  : 'Validate Sign-In Form (Backend Pending)'}
               </Button>
             </form>
 
-            <div className="border-t border-border pt-4 text-center">
-              <Button asChild variant="outline" size="sm" className="w-full h-9">
-                <Link href="/">
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Return to Workspace (Dev Preview Only)</span>
-                </Link>
-              </Button>
-            </div>
+            {!configured && (
+              <div className="border-t border-border pt-4 text-center">
+                <Button asChild variant="outline" size="sm" className="w-full h-9">
+                  <Link href="/">
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Return to Workspace (Unconfigured Preview)</span>
+                  </Link>
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </main>

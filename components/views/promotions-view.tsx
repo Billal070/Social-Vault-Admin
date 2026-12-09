@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { TableCell, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -32,6 +33,7 @@ import {
   FieldError,
   PageHeader,
 } from '@/components/admin/shared';
+import { formatUsdCents } from '@/lib/format/currency';
 import {
   useAnnouncementsQuery,
   useCouponsQuery,
@@ -99,7 +101,11 @@ export function PromotionsView() {
 
   const onCouponSubmit = async (values: CouponFormValues) => {
     const result = await createCouponMutation.mutateAsync(values);
-    if (!result.ok) {
+    if (result.ok) {
+      toast.success('Coupon created');
+      couponForm.reset();
+      setCouponOpen(false);
+    } else {
       toast.info('Coupon schema validated', {
         description: result.message,
       });
@@ -108,12 +114,18 @@ export function PromotionsView() {
 
   const onAnnouncementSubmit = async (values: AnnouncementFormValues) => {
     const result = await createAnnouncementMutation.mutateAsync(values);
-    if (!result.ok) {
+    if (result.ok) {
+      toast.success('Announcement saved');
+      announcementForm.reset();
+      setAnnouncementOpen(false);
+    } else {
       toast.info('Announcement schema validated', {
         description: result.message,
       });
     }
   };
+
+  const isConnected = couponsQuery.data?.meta.backendStatus === 'connected';
 
   return (
     <div className="space-y-6">
@@ -145,7 +157,10 @@ export function PromotionsView() {
         }
       />
 
-      <BackendNoticeLine text="Buyer-facing storefront notices must stay strictly external—never reference internal Google Sheets syncs, vault batches, or storage buckets." />
+      <BackendNoticeLine
+        connected={isConnected}
+        text="Buyer-facing storefront notices must stay strictly external—never reference internal Google Sheets syncs, vault batches, or storage buckets."
+      />
 
       <Tabs defaultValue="coupons">
         <TabsList>
@@ -169,10 +184,36 @@ export function PromotionsView() {
                 onClick={() => setCouponOpen(true)}
               >
                 <Plus className="h-4 w-4" />
-                <span>Test Coupon Composer</span>
+                <span>{isConnected ? 'Create First Coupon' : 'Test Coupon Composer'}</span>
               </Button>
             }
-          />
+          >
+            {couponsQuery.data?.items.map((coupon) => (
+              <TableRow key={coupon.id}>
+                <TableCell className="font-mono text-xs font-semibold text-foreground">
+                  {coupon.code}
+                </TableCell>
+                <TableCell className="font-mono text-xs text-foreground">
+                  {coupon.discountType === 'percentage'
+                    ? `${coupon.discountValue}%`
+                    : formatUsdCents(coupon.discountValue)}
+                </TableCell>
+                <TableCell className="text-right font-mono text-xs tabular-nums">
+                  {formatUsdCents(coupon.minSpendUsdCents)}
+                </TableCell>
+                <TableCell className="text-right font-mono text-xs tabular-nums">
+                  {coupon.redemptionCount}
+                  {coupon.maxRedemptions ? ` / ${coupon.maxRedemptions}` : ''}
+                </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {coupon.expiresAt ? new Date(coupon.expiresAt).toLocaleDateString() : 'Never'}
+                </TableCell>
+                <TableCell className="text-xs font-medium capitalize text-foreground">
+                  {coupon.status}
+                </TableCell>
+              </TableRow>
+            ))}
+          </DataTablePanel>
         </TabsContent>
 
         <TabsContent value="announcements" className="space-y-4">
@@ -191,10 +232,32 @@ export function PromotionsView() {
                 onClick={() => setAnnouncementOpen(true)}
               >
                 <Megaphone className="h-4 w-4" />
-                <span>Preview Announcement Composer</span>
+                <span>
+                  {isConnected ? 'Publish First Notice' : 'Preview Announcement Composer'}
+                </span>
               </Button>
             }
-          />
+          >
+            {announcementsQuery.data?.items.map((item) => (
+              <TableRow key={item.id}>
+                <TableCell>
+                  <div className="text-sm font-medium text-foreground">{item.title}</div>
+                  <div className="text-xs text-muted-foreground max-w-md truncate">
+                    {item.message}
+                  </div>
+                </TableCell>
+                <TableCell className="text-xs capitalize text-muted-foreground">
+                  {item.tone}
+                </TableCell>
+                <TableCell className="text-xs font-medium text-foreground">
+                  {item.isPublished ? 'Published' : 'Draft'}
+                </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {new Date(item.updatedAt).toLocaleDateString()}
+                </TableCell>
+              </TableRow>
+            ))}
+          </DataTablePanel>
         </TabsContent>
       </Tabs>
 

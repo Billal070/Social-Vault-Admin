@@ -22,6 +22,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { TableCell, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import {
   BackendNoticeLine,
@@ -31,7 +32,7 @@ import {
   SearchInput,
   SegmentedFilter,
 } from '@/components/admin/shared';
-import { toSlug } from '@/lib/format/currency';
+import { formatUsdCents, toSlug } from '@/lib/format/currency';
 import {
   useCreateProductMutation,
   useProductsQuery,
@@ -94,7 +95,11 @@ export function ProductsView() {
 
   const onSubmit = async (values: ProductFormValues) => {
     const result = await createMutation.mutateAsync(values);
-    if (!result.ok) {
+    if (result.ok) {
+      toast.success('Product listing created');
+      form.reset();
+      setDrawerOpen(false);
+    } else {
       toast.info('Product schema validated', {
         description: result.message,
       });
@@ -102,6 +107,7 @@ export function ProductsView() {
   };
 
   const isLoading = isPending || previewSkeletons;
+  const isConnected = data?.meta.backendStatus === 'connected';
 
   return (
     <div className="space-y-6">
@@ -116,7 +122,10 @@ export function ProductsView() {
         }
       />
 
-      <BackendNoticeLine text="USD-only pricing enforced across all listings. Internal inventory sources and private delivery files remain isolated from buyer-facing fields." />
+      <BackendNoticeLine
+        connected={isConnected}
+        text="USD-only pricing enforced across all listings. Internal inventory sources and private delivery files remain isolated from buyer-facing fields."
+      />
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <SearchInput
@@ -138,15 +147,39 @@ export function ProductsView() {
         isLoading={isLoading}
         isEmpty={!data || data.items.length === 0}
         emptyIcon={Package}
-        emptyTitle="No products loaded from Supabase yet"
+        emptyTitle={isConnected ? 'No products created yet' : 'No products loaded from Supabase yet'}
         emptyDescription="Once Supabase PostgreSQL is connected, your Facebook launch catalog—and any future platforms you add—will populate here with live USD pricing and vault counts."
         emptyAction={
           <Button type="button" variant="outline" size="sm" onClick={() => setDrawerOpen(true)}>
             <Plus className="h-4 w-4" />
-            <span>Test Product Composer Schema</span>
+            <span>{isConnected ? 'Create First Product' : 'Test Product Composer Schema'}</span>
           </Button>
         }
-      />
+      >
+        {data?.items.map((product) => (
+          <TableRow key={product.id}>
+            <TableCell>
+              <div className="font-medium text-foreground">{product.title}</div>
+              <div className="font-mono text-[11px] text-muted-foreground">{product.slug}</div>
+            </TableCell>
+            <TableCell className="text-xs text-muted-foreground">
+              {product.platformName} · {product.categoryName}
+            </TableCell>
+            <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
+              {formatUsdCents(product.priceUsdCents)}
+            </TableCell>
+            <TableCell className="text-xs capitalize text-muted-foreground">
+              {product.fulfillmentMode.replace('_', ' ')}
+            </TableCell>
+            <TableCell className="text-right font-mono text-xs tabular-nums">
+              {product.availableStockCount}
+            </TableCell>
+            <TableCell className="text-xs font-medium capitalize text-foreground">
+              {product.status.replace('_', ' ')}
+            </TableCell>
+          </TableRow>
+        ))}
+      </DataTablePanel>
 
       <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
         <SheetContent side="right" className="sm:max-w-xl">

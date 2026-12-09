@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { ShieldCheck } from 'lucide-react';
+import { TableCell, TableRow } from '@/components/ui/table';
 import {
   BackendNoticeLine,
   DataTablePanel,
@@ -38,6 +39,7 @@ export function AuditView() {
 
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const { data, isPending } = useAuditLogsQuery({ search, category });
+  const isConnected = data?.meta.backendStatus === 'connected';
 
   return (
     <div className="space-y-6">
@@ -46,7 +48,10 @@ export function AuditView() {
         description="Read-only accountability trail recording Owner sign-ins, Credential Vault reveal/export events, manual crypto deposit approvals, and settings changes."
       />
 
-      <BackendNoticeLine text="Audit logs are append-only on the server and never record raw credential secrets, passwords, or 2FA keys." />
+      <BackendNoticeLine
+        connected={isConnected}
+        text="Audit logs are append-only on the server and never record raw credential secrets, passwords, or 2FA keys."
+      />
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <SearchInput
@@ -70,7 +75,30 @@ export function AuditView() {
         emptyIcon={ShieldCheck}
         emptyTitle="No security audit records loaded yet"
         emptyDescription="Every protected Credential Vault access, private file action, manual crypto deposit verification, and Owner session event will stream here once Supabase PostgreSQL is connected."
-      />
+      >
+        {data?.items.map((log) => (
+          <TableRow key={log.id}>
+            <TableCell className="font-mono text-xs text-muted-foreground">
+              {new Date(log.createdAt).toLocaleString()}
+            </TableCell>
+            <TableCell className="text-xs capitalize text-muted-foreground">
+              {log.category.replace('_', ' ')}
+            </TableCell>
+            <TableCell className="font-mono text-xs font-medium text-foreground">
+              {log.action}
+            </TableCell>
+            <TableCell className="font-mono text-xs text-muted-foreground">
+              {log.targetEntity}
+            </TableCell>
+            <TableCell className="text-xs font-medium capitalize text-foreground">
+              {log.sensitivity}
+            </TableCell>
+            <TableCell className="font-mono text-xs text-muted-foreground">
+              {log.ipAddress ?? '—'}
+            </TableCell>
+          </TableRow>
+        ))}
+      </DataTablePanel>
     </div>
   );
 }

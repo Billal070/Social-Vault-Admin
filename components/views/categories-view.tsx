@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { TableCell, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import {
   BackendNoticeLine,
@@ -82,12 +83,18 @@ export function CategoriesView() {
 
   const onSubmit = async (values: CategoryFormValues) => {
     const result = await createMutation.mutateAsync(values);
-    if (!result.ok) {
+    if (result.ok) {
+      toast.success('Category created');
+      form.reset();
+      setDialogOpen(false);
+    } else {
       toast.info('Category schema validated', {
         description: result.message,
       });
     }
   };
+
+  const isConnected = data?.meta.backendStatus === 'connected';
 
   return (
     <div className="space-y-6">
@@ -102,7 +109,10 @@ export function CategoriesView() {
         }
       />
 
-      <BackendNoticeLine text="No inactive third-party platforms are hardcoded at launch. Categories and platform groups are created and managed directly by the Owner." />
+      <BackendNoticeLine
+        connected={isConnected}
+        text="No inactive third-party platforms are hardcoded at launch. Categories and platform groups are created and managed directly by the Owner."
+      />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <SearchInput
@@ -123,10 +133,27 @@ export function CategoriesView() {
         emptyAction={
           <Button type="button" variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
             <Plus className="h-4 w-4" />
-            <span>Preview Category Form</span>
+            <span>{isConnected ? 'Create First Category' : 'Preview Category Form'}</span>
           </Button>
         }
-      />
+      >
+        {data?.items.map((cat) => (
+          <TableRow key={cat.id}>
+            <TableCell className="font-medium text-foreground">{cat.name}</TableCell>
+            <TableCell className="text-xs text-muted-foreground">{cat.platformName}</TableCell>
+            <TableCell className="font-mono text-xs text-muted-foreground">{cat.slug}</TableCell>
+            <TableCell className="font-mono text-xs text-muted-foreground">
+              {cat.defaultCredentialTemplate}
+            </TableCell>
+            <TableCell className="text-right font-mono text-xs tabular-nums">
+              {cat.productCount}
+            </TableCell>
+            <TableCell className="text-xs text-foreground">
+              {cat.isVisible ? 'Visible' : 'Hidden'}
+            </TableCell>
+          </TableRow>
+        ))}
+      </DataTablePanel>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">

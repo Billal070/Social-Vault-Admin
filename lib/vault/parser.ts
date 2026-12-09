@@ -69,6 +69,8 @@ export function maskSensitiveValue(value: string): string {
   return `${trimmed.slice(0, 2)}${'*'.repeat(Math.min(6, trimmed.length - 4))}${trimmed.slice(-2)}`;
 }
 
+export const maskIdentifier = maskSensitiveValue;
+
 /**
  * Validates delimited credential lines strictly in memory.
  * Returns only masked identifiers and structural diagnostics—never echoes raw passwords or 2FA secrets.

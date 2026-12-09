@@ -24,6 +24,7 @@ import type {
   TicketStatus,
   VaultItemStatus,
   VaultItemSummary,
+  VaultSecretPayload,
   WalletTransaction,
   WalletTransactionType,
 } from '@/lib/types/admin';
@@ -89,10 +90,48 @@ export interface AuditFilterParams {
   category?: AuditEventCategory | 'all';
 }
 
+export interface VaultBatchImportInput {
+  productId: string;
+  templateId: 'fb-standard-4' | 'fb-2fa-5' | 'fb-full-6';
+  batchCode?: string;
+  rawLines: string;
+}
+
+export interface CryptoDepositReviewInput {
+  depositId: string;
+  action: 'approve' | 'reject' | 'flag';
+  approvedUsd?: string;
+  ownerNote: string;
+}
+
+export interface DisputeResolutionInput {
+  disputeId: string;
+  action: 'replace' | 'refund' | 'close';
+  resolutionNote: string;
+  refundUsd?: string;
+}
+
+export interface TicketMessageItem {
+  id: string;
+  senderRole: 'buyer' | 'owner';
+  senderEmail: string;
+  senderName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface FulfillmentSweepResult {
+  claimed: number;
+  completed: number;
+  failed: number;
+  prunedNonces?: number;
+  message?: string;
+}
+
 /**
  * Decoupled data repository interface for Social Vault Admin.
- * Swap UnconfiguredBackendAdapter with a Supabase PostgreSQL / Next.js API adapter
- * without modifying any frontend pages, tables, or forms.
+ * Automatically delegates to ServerApiAdminRepository when Supabase env vars are configured,
+ * or UnconfiguredBackendAdapter during unconfigured local UI preview.
  */
 export interface AdminDataRepository {
   getOverview(): Promise<DashboardOverviewSummary>;
@@ -101,13 +140,36 @@ export interface AdminDataRepository {
   listCategories(filters: CategoryFilterParams): Promise<PaginatedResult<Category>>;
   createCategory(input: CategoryFormValues): Promise<MutationOutcome<Category>>;
   listVaultItems(filters: VaultFilterParams): Promise<PaginatedResult<VaultItemSummary>>;
+  importVaultBatch(
+    input: VaultBatchImportInput
+  ): Promise<MutationOutcome<{ batchCode: string; importedCount: number }>>;
+  revealVaultSecret(
+    vaultItemId: string,
+    reason: string
+  ): Promise<MutationOutcome<VaultSecretPayload>>;
+  rotateVaultKeys(): Promise<
+    MutationOutcome<{ activeKeyVersion: number; rotatedCount: number; remainingOldVersionCount: number }>
+  >;
   listInventorySyncSources(): Promise<PaginatedResult<InventorySyncSource>>;
+  triggerGoogleSheetSync(
+    syncSourceId: string
+  ): Promise<MutationOutcome<{ runId: string; scanned: number; imported: number; skipped: number; failed: number }>>;
   listOrders(filters: OrderFilterParams): Promise<PaginatedResult<Order>>;
+  runFulfillmentSweep(orderId?: string): Promise<MutationOutcome<FulfillmentSweepResult>>;
+  requestOrderDeliveryUrl(
+    orderId: string
+  ): Promise<MutationOutcome<{ signedUrl: string; fileName: string; expiresInSeconds: number }>>;
   listDisputes(filters: DisputeFilterParams): Promise<PaginatedResult<Dispute>>;
+  resolveDispute(input: DisputeResolutionInput): Promise<MutationOutcome<unknown>>;
   listCustomers(filters: CustomerFilterParams): Promise<PaginatedResult<Customer>>;
+  updateCustomerStanding(
+    customerId: string,
+    standing: CustomerStanding
+  ): Promise<MutationOutcome<{ id: string; standing: CustomerStanding }>>;
   listCryptoDeposits(
     filters: CryptoDepositFilterParams
   ): Promise<PaginatedResult<CryptoDepositRequest>>;
+  reviewCryptoDeposit(input: CryptoDepositReviewInput): Promise<MutationOutcome<unknown>>;
   listWalletTransactions(
     filters: WalletTxFilterParams
   ): Promise<PaginatedResult<WalletTransaction>>;
@@ -115,6 +177,12 @@ export interface AdminDataRepository {
     input: WalletAdjustmentFormValues
   ): Promise<MutationOutcome<WalletTransaction>>;
   listSupportTickets(filters: TicketFilterParams): Promise<PaginatedResult<SupportTicket>>;
+  listTicketMessages(ticketId: string): Promise<TicketMessageItem[]>;
+  sendTicketReply(
+    ticketId: string,
+    body: string,
+    nextStatus?: TicketStatus
+  ): Promise<MutationOutcome<unknown>>;
   listCoupons(): Promise<PaginatedResult<Coupon>>;
   createCoupon(input: CouponFormValues): Promise<MutationOutcome<Coupon>>;
   listAnnouncements(): Promise<PaginatedResult<Announcement>>;

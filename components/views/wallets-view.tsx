@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { TableCell, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -28,15 +29,18 @@ import {
 } from '@/components/admin/shared';
 import {
   useCryptoDepositsQuery,
+  useReviewCryptoDepositMutation,
   useWalletAdjustmentMutation,
   useWalletTransactionsQuery,
 } from '@/lib/queries/admin-queries';
-import {
-  walletAdjustmentSchema,
-  type WalletAdjustmentFormValues,
-} from '@/lib/schemas/admin';
+import { formatUsdCents, truncateHash } from '@/lib/format/currency';
+import { walletAdjustmentSchema, type WalletAdjustmentFormValues } from '@/lib/schemas/admin';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
-import type { CryptoDepositStatus, WalletTransactionType } from '@/lib/types/admin';
+import type {
+  CryptoDepositRequest,
+  CryptoDepositStatus,
+  WalletTransactionType,
+} from '@/lib/types/admin';
 
 const DEPOSIT_STATUS_OPTIONS: { label: string; value: CryptoDepositStatus | 'all' }[] = [
   { label: 'All', value: 'all' },
@@ -62,6 +66,7 @@ const DEPOSIT_COLUMNS = [
   { key: 'usdAmount', label: 'USD Credit Value', align: 'right' as const },
   { key: 'status', label: 'Verification' },
   { key: 'submittedAt', label: 'Submitted' },
+  { key: 'actions', label: 'Review', align: 'right' as const },
 ];
 
 const LEDGER_COLUMNS = [
@@ -82,6 +87,12 @@ export function WalletsView() {
   const [txType, setTxType] = React.useState<WalletTransactionType | 'all'>('all');
   const [adjustmentOpen, setAdjustmentOpen] = React.useState(false);
 
+  // Manual Crypto Tx Verification Modal state
+  const [reviewDeposit, setReviewDeposit] = React.useState<CryptoDepositRequest | null>(null);
+  const [reviewAction, setReviewAction] = React.useState<'approve' | 'reject' | 'flag'>('approve');
+  const [approvedUsd, setApprovedUsd] = React.useState('');
+  const [ownerNote, setOwnerNote] = React.useState('');
+
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const depositsQuery = useCryptoDepositsQuery({
     search: depositSearch,
@@ -92,6 +103,9 @@ export function WalletsView() {
     type: txType,
   });
   const adjustmentMutation = useWalletAdjustmentMutation();
+  const reviewMutation = useReviewCryptoDepositMutation();
+
+  const isConnected = depositsQuery.data?.meta.backendStatus === 'connected';
 
   const form = useForm<WalletAdjustmentFormValues>({
     resolver: zodResolver(walletAdjustmentSchema),
@@ -105,33 +119,72 @@ export function WalletsView() {
 
   const onSubmitAdjustment = async (values: WalletAdjustmentFormValues) => {
     const result = await adjustmentMutation.mutateAsync(values);
-    if (!result.ok) {
+    if (result.ok) {
+      toast.success('USD wallet adjustment applied');
+      form.reset();
+      setAdjustmentOpen(false);
+    } else {
       toast.info('Wallet adjustment validated', {
         description: result.message,
       });
     }
   };
 
+  const handleOpenReview = (dep: CryptoDepositRequest) => {
+    setReviewDeposit(dep);
+    setReviewAction('approve');
+    setApprovedUsd((dep.expectedUsdCents / 100).toFixed(2));
+    setOwnerNote('');
+  };
+
+  const handleConfirmReview = async () => {
+    if (!reviewDeposit || ownerNote.trim().length < 3) {
+      toast.error('Enter a verification note before confirming.');
+      return;
+    }
+
+    const res = await reviewMutation.mutateAsync({
+      depositId: reviewDeposit.id,
+      action: reviewAction,
+      approvedUsd: reviewAction === 'approve' ? approvedUsd : undefined,
+      ownerNote: ownerNote.trim(),
+    });
+
+    if (res.ok) {
+      toast.success(`Crypto deposit ${reviewAction}d`);
+      setReviewDeposit(null);
+    } else {
+      toast.error('Review action failed', { description: res.message });
+    }
+  };
+
+  const pendingItems = (depositsQuery.data?.items ?? []).filter(
+    (d) => d.status === 'pending_review' || d.status === 'flagged'
+  );
+  const approvedItems = (depositsQuery.data?.items ?? []).filter((d) => d.status === 'approved');
+  const pendingVolumeCents = pendingItems.reduce((sum, d) => sum + d.expectedUsdCents, 0);
+  const approvedVolumeCents = approvedItems.reduce((sum, d) => sum + d.expectedUsdCents, 0);
+
   const metrics = [
     {
       label: 'Pending Crypto Approvals',
-      value: '—',
+      value: isConnected ? String(pendingItems.length) : '—',
       context: 'Awaiting manual tx hash review',
     },
     {
       label: 'Pending Volume (USD)',
-      value: '—',
+      value: isConnected ? formatUsdCents(pendingVolumeCents) : '—',
       context: 'Uncredited crypto deposits',
     },
     {
       label: 'Approved Crypto Deposits (USD)',
-      value: '—',
-      context: 'Verified on-chain credits',
+      value: isConnected ? formatUsdCents(approvedVolumeCents) : '—',
+      context: 'Verified on-chain credits (filtered view)',
     },
     {
-      label: 'Total Buyer Wallet Liability (USD)',
-      value: '—',
-      context: 'Active USD wallet balances',
+      label: 'Ledger Entries Loaded',
+      value: isConnected ? String(ledgerQuery.data?.totalCount ?? 0) : '—',
+      context: 'Immutable append-only USD ledger',
     },
   ];
 
@@ -162,7 +215,10 @@ export function WalletsView() {
             Manual Cryptocurrency Verification Policy
           </h2>
           <p className="text-xs leading-relaxed text-muted-foreground max-w-3xl">
-            Social Vault accepts cryptocurrency deposits exclusively. Every approval verifies the submitted transaction hash on-chain and records an atomic, audit-logged USD credit into the buyer wallet once Supabase PostgreSQL is connected.
+            Social Vault accepts cryptocurrency deposits exclusively. Every approval verifies the
+            submitted transaction hash on-chain and records an atomic, audit-logged USD credit into
+            the buyer wallet. Normalized (network, tx_hash) uniqueness is enforced across all
+            statuses.
           </p>
         </div>
       </div>
@@ -198,7 +254,44 @@ export function WalletsView() {
             emptyIcon={Coins}
             emptyTitle="No cryptocurrency deposit requests loaded"
             emptyDescription="Submitted crypto top-ups with transaction hashes, destination wallet addresses, and expected USD values will appear here for manual Owner verification."
-          />
+          >
+            {depositsQuery.data?.items.map((dep) => (
+              <TableRow key={dep.id}>
+                <TableCell className="text-xs text-foreground">{dep.buyerEmail}</TableCell>
+                <TableCell className="text-xs font-medium text-foreground">
+                  {dep.cryptoAsset} · {dep.network}
+                </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {truncateHash(dep.txHash)}
+                </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {truncateHash(dep.destinationAddress)}
+                </TableCell>
+                <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
+                  {formatUsdCents(dep.expectedUsdCents)}
+                </TableCell>
+                <TableCell className="text-xs font-medium capitalize text-foreground">
+                  {dep.status.replace('_', ' ')}
+                </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {new Date(dep.submittedAt).toLocaleDateString()}
+                </TableCell>
+                <TableCell className="text-right">
+                  {(dep.status === 'pending_review' || dep.status === 'flagged') && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => handleOpenReview(dep)}
+                    >
+                      Verify Tx
+                    </Button>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </DataTablePanel>
         </TabsContent>
 
         <TabsContent value="ledger" className="space-y-4">
@@ -224,16 +317,126 @@ export function WalletsView() {
             emptyIcon={Wallet}
             emptyTitle="No USD wallet transactions loaded"
             emptyDescription="Approved crypto credits, order debits, dispute refunds, and Owner balance adjustments will populate this immutable ledger once connected to Supabase."
-          />
+          >
+            {ledgerQuery.data?.items.map((tx) => (
+              <TableRow key={tx.id}>
+                <TableCell className="text-xs text-foreground">{tx.buyerEmail}</TableCell>
+                <TableCell className="text-xs capitalize text-muted-foreground">
+                  {tx.type.replace('_', ' ')}
+                </TableCell>
+                <TableCell className="font-mono text-xs text-foreground">{tx.reference}</TableCell>
+                <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
+                  {tx.amountUsdCents > 0 ? '+' : ''}
+                  {formatUsdCents(tx.amountUsdCents)}
+                </TableCell>
+                <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
+                  {formatUsdCents(tx.balanceAfterUsdCents)}
+                </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {new Date(tx.createdAt).toLocaleString()}
+                </TableCell>
+              </TableRow>
+            ))}
+          </DataTablePanel>
         </TabsContent>
       </Tabs>
 
+      {/* Manual Crypto Deposit Verification Modal */}
+      <Dialog open={Boolean(reviewDeposit)} onOpenChange={(open) => !open && setReviewDeposit(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Verify Cryptocurrency Deposit</DialogTitle>
+            <DialogDescription>
+              Confirm the transaction hash on-chain before approving USD credit, flagging, or
+              rejecting.
+            </DialogDescription>
+          </DialogHeader>
+
+          {reviewDeposit && (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs space-y-1 break-all">
+                <p>
+                  <span className="text-muted-foreground">Buyer:</span>{' '}
+                  <span className="font-medium text-foreground">{reviewDeposit.buyerEmail}</span>
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Asset / Network:</span>{' '}
+                  <span className="font-medium text-foreground">
+                    {reviewDeposit.cryptoAsset} ({reviewDeposit.network})
+                  </span>
+                </p>
+                <p className="font-mono">
+                  <span className="text-muted-foreground">Tx Hash:</span> {reviewDeposit.txHash}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {(['approve', 'flag', 'reject'] as const).map((action) => (
+                  <Button
+                    key={action}
+                    type="button"
+                    variant={reviewAction === action ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setReviewAction(action)}
+                  >
+                    {action === 'approve'
+                      ? 'Approve Credit'
+                      : action === 'flag'
+                        ? 'Flag Tx'
+                        : 'Reject'}
+                  </Button>
+                ))}
+              </div>
+
+              {reviewAction === 'approve' && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="dep-approved-usd">Approved USD Credit Amount</Label>
+                  <Input
+                    id="dep-approved-usd"
+                    inputMode="decimal"
+                    value={approvedUsd}
+                    onChange={(e) => setApprovedUsd(e.target.value)}
+                    className="font-mono tabular-nums"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="dep-owner-note">Verification Note</Label>
+                <Textarea
+                  id="dep-owner-note"
+                  rows={3}
+                  value={ownerNote}
+                  onChange={(e) => setOwnerNote(e.target.value)}
+                  placeholder="Confirm block explorer confirmations or explain rejection reason."
+                />
+              </div>
+
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setReviewDeposit(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={reviewMutation.isPending}
+                  onClick={handleConfirmReview}
+                >
+                  {reviewMutation.isPending ? 'Submitting…' : 'Confirm Decision'}
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Manual USD Wallet Adjustment Modal */}
       <Dialog open={adjustmentOpen} onOpenChange={setAdjustmentOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Manual USD Wallet Adjustment</DialogTitle>
             <DialogDescription>
-              Schema-validated Owner credit or debit request. Requires a mandatory audit reason and executes server-side once Supabase is connected.
+              Schema-validated Owner credit or debit request. Requires a mandatory audit reason and
+              executes atomically server-side.
             </DialogDescription>
           </DialogHeader>
 
@@ -298,7 +501,7 @@ export function WalletsView() {
                 Cancel
               </Button>
               <Button type="submit" disabled={adjustmentMutation.isPending}>
-                Validate Adjustment
+                {isConnected ? 'Apply Adjustment' : 'Validate Adjustment'}
               </Button>
             </DialogFooter>
           </form>

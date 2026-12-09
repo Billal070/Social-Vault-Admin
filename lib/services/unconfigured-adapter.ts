@@ -5,6 +5,8 @@ import type {
   PaginatedResult,
   PlatformSettings,
 } from '@/lib/types/admin';
+import { isSupabasePublicConfigured } from '@/lib/supabase/config';
+import { serverApiAdminRepository } from '@/lib/services/server-api-adapter';
 
 function unconfiguredMeta(): BackendResponseMeta {
   return {
@@ -48,9 +50,9 @@ export const DEFAULT_UNCONFIGURED_SETTINGS: PlatformSettings = {
 };
 
 /**
- * Honest frontend-only repository implementation.
- * Returns structured empty collections and non-mutating responses until
- * real Supabase PostgreSQL and server-side API routes are connected.
+ * Honest unconfigured fallback repository.
+ * Returns structured empty collections and non-mutating responses whenever
+ * NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY are absent.
  */
 export const unconfiguredAdminRepository: AdminDataRepository = {
   async getOverview() {
@@ -87,24 +89,60 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return emptyPage();
   },
 
+  async importVaultBatch() {
+    return notConnectedMutation('encrypted credential batch import');
+  },
+
+  async revealVaultSecret() {
+    return notConnectedMutation('protected credential reveal');
+  },
+
+  async rotateVaultKeys() {
+    return notConnectedMutation('vault encryption key rotation');
+  },
+
   async listInventorySyncSources() {
     return emptyPage();
+  },
+
+  async triggerGoogleSheetSync() {
+    return notConnectedMutation('Google Sheets inventory sync');
   },
 
   async listOrders() {
     return emptyPage();
   },
 
+  async runFulfillmentSweep() {
+    return notConnectedMutation('fulfillment outbox sweep');
+  },
+
+  async requestOrderDeliveryUrl() {
+    return notConnectedMutation('private delivery file download');
+  },
+
   async listDisputes() {
     return emptyPage();
+  },
+
+  async resolveDispute() {
+    return notConnectedMutation('dispute resolution');
   },
 
   async listCustomers() {
     return emptyPage();
   },
 
+  async updateCustomerStanding() {
+    return notConnectedMutation('customer standing update');
+  },
+
   async listCryptoDeposits() {
     return emptyPage();
+  },
+
+  async reviewCryptoDeposit() {
+    return notConnectedMutation('crypto deposit review');
   },
 
   async listWalletTransactions() {
@@ -117,6 +155,14 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
 
   async listSupportTickets() {
     return emptyPage();
+  },
+
+  async listTicketMessages() {
+    return [];
+  },
+
+  async sendTicketReply() {
+    return notConnectedMutation('support ticket reply');
   },
 
   async listCoupons() {
@@ -151,12 +197,15 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
   },
 };
 
-let activeRepository: AdminDataRepository = unconfiguredAdminRepository;
+let overrideRepository: AdminDataRepository | null = null;
 
 export function getAdminRepository(): AdminDataRepository {
-  return activeRepository;
+  if (overrideRepository) {
+    return overrideRepository;
+  }
+  return isSupabasePublicConfigured() ? serverApiAdminRepository : unconfiguredAdminRepository;
 }
 
-export function setAdminRepository(adapter: AdminDataRepository): void {
-  activeRepository = adapter;
+export function setAdminRepository(adapter: AdminDataRepository | null): void {
+  overrideRepository = adapter;
 }
