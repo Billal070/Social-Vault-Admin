@@ -50,7 +50,7 @@ const COLUMNS = [
   { key: 'name', label: 'Category Name' },
   { key: 'platform', label: 'Platform' },
   { key: 'slug', label: 'Slug' },
-  { key: 'template', label: 'Default Vault Format' },
+  { key: 'template', label: 'Default Delivery Format' },
   { key: 'products', label: 'Products', align: 'right' as const },
   { key: 'visibility', label: 'Storefront Visibility' },
   { key: 'actions', label: 'Actions', align: 'right' as const },

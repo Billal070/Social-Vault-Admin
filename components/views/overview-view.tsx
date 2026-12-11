@@ -4,7 +4,6 @@ import Link from 'next/link';
 import {
   ArrowRight,
   Coins,
-  KeyRound,
   Package,
   RefreshCw,
   Scale,
@@ -43,13 +42,13 @@ export function OverviewView() {
       context: 'Manual on-chain verification queue',
     },
     {
-      label: 'Available Vault Units',
+      label: 'Available Inventory Units',
       value:
         data?.availableVaultUnitsCount !== null &&
         data?.availableVaultUnitsCount !== undefined
           ? String(data.availableVaultUnitsCount)
           : '—',
-      context: 'Facebook launch inventory pool',
+      context: 'Synced inventory pool ready for fulfillment',
     },
     {
       label: 'Open Disputes & Tickets',
@@ -91,8 +90,8 @@ export function OverviewView() {
     },
     {
       title: 'Low-Stock Catalog Listings',
-      href: '/vault',
-      cta: 'Inspect Credential Vault',
+      href: '/products',
+      cta: 'Inspect Products',
       icon: Package,
       rows: (data?.lowStockProducts ?? []).map((p) => ({
         id: p.id,
@@ -113,7 +112,7 @@ export function OverviewView() {
         secondary: new Date(log.createdAt).toLocaleDateString(),
       })),
       emptyText:
-        'No recent audit events recorded. Vault reveals, deposit approvals, and settings updates will stream here.',
+        'No recent audit events recorded. Deposit approvals, fulfillment events, and settings updates will stream here.',
     },
   ];
 
@@ -199,7 +198,7 @@ export function OverviewView() {
       </section>
 
       <section
-        aria-label="Fulfillment Outbox and Vault Operations"
+        aria-label="Fulfillment Outbox Operations"
         className="rounded-xl border border-border bg-card p-5"
       >
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -207,7 +206,7 @@ export function OverviewView() {
             <div className="flex items-center gap-2">
               <RefreshCw className="h-4 w-4 text-primary shrink-0" />
               <h2 className="text-sm font-semibold text-foreground">
-                Fulfillment Outbox &amp; Vault Operations
+                Fulfillment Outbox Operations
               </h2>
             </div>
             <p className="text-xs text-muted-foreground max-w-2xl">
@@ -217,7 +216,7 @@ export function OverviewView() {
                   ? pendingJobsCount && pendingJobsCount > 0
                     ? `${pendingJobsCount} fulfillment job${pendingJobsCount === 1 ? '' : 's'} currently pending or retrying XLSX generation. Run a manual sweep from Orders & Fulfillment.`
                     : 'All queued order and replacement fulfillment jobs are up to date.'
-                  : 'Connect your Supabase environment to monitor live fulfillment outbox jobs and encrypted vault operations.'}
+                  : 'Connect your Supabase environment to monitor live fulfillment outbox jobs and Google Sheets delivery operations.'}
             </p>
           </div>
 
@@ -234,12 +233,6 @@ export function OverviewView() {
               <Link href="/orders">
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>Orders &amp; Fulfillment</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="h-8">
-              <Link href="/vault">
-                <KeyRound className="h-3.5 w-3.5" />
-                <span>Credential Vault</span>
               </Link>
             </Button>
           </div>

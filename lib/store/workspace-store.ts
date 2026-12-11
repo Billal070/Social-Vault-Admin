@@ -23,7 +23,7 @@ interface WorkspaceUiState {
 
 /**
  * Pure UI shell state managed with Zustand.
- * Never persists business records, auth tokens, or Credential Vault secrets.
+ * Never persists business records, auth tokens, or credential secrets.
  */
 export const useWorkspaceStore = create<WorkspaceUiState>()(
   persist(

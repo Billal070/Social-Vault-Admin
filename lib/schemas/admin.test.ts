@@ -5,15 +5,7 @@ import {
   couponStatusUpdateSchema,
   inventorySyncSourceFormSchema,
   supportTicketUpdateSchema,
-  vaultItemStatusUpdateSchema,
 } from './admin';
-
-test('vaultItemStatusUpdateSchema accepts available/quarantined and rejects delivered/reserved', () => {
-  assert.equal(vaultItemStatusUpdateSchema.safeParse({ status: 'quarantined' }).success, true);
-  assert.equal(vaultItemStatusUpdateSchema.safeParse({ status: 'available' }).success, true);
-  assert.equal(vaultItemStatusUpdateSchema.safeParse({ status: 'delivered' }).success, false);
-  assert.equal(vaultItemStatusUpdateSchema.safeParse({ status: 'reserved' }).success, false);
-});
 
 test('inventorySyncSourceFormSchema validates required Migration 003 column mappings and spreadsheet ID', () => {
   const valid = inventorySyncSourceFormSchema.safeParse({

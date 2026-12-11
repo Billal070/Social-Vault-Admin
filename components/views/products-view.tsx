@@ -59,7 +59,7 @@ const COLUMNS = [
   { key: 'taxonomy', label: 'Platform / Category' },
   { key: 'price', label: 'Price (USD)', align: 'right' as const },
   { key: 'fulfillment', label: 'Fulfillment Asset' },
-  { key: 'stock', label: 'Vault Stock', align: 'right' as const },
+  { key: 'stock', label: 'Available Stock', align: 'right' as const },
   { key: 'status', label: 'Status' },
   { key: 'actions', label: 'Actions', align: 'right' as const },
 ];
@@ -189,8 +189,8 @@ export function ProductsView() {
         emptyTitle={isConnected ? 'No products created yet' : 'No products loaded from Supabase yet'}
         emptyDescription={
           isConnected
-            ? 'Create your first USD-priced Facebook product listing to start accepting orders and attaching Credential Vault stock.'
-            : 'Once Supabase PostgreSQL is connected, your Facebook launch catalog—and any future platforms you add—will populate here with live USD pricing and vault counts.'
+            ? 'Create your first USD-priced Facebook product listing to start accepting orders and syncing Google Sheets stock.'
+            : 'Once Supabase PostgreSQL is connected, your Facebook launch catalog—and any future platforms you add—will populate here with live USD pricing and stock counts.'
         }
         emptyAction={
           <Button type="button" variant="outline" size="sm" onClick={openCreateDrawer}>
@@ -353,9 +353,9 @@ export function ProductsView() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="credential_vault">Credential Vault</SelectItem>
+                    <SelectItem value="credential_vault">Google Sheets Delivery</SelectItem>
                     <SelectItem value="private_file">Private Delivery File</SelectItem>
-                    <SelectItem value="combined">Vault + Private File</SelectItem>
+                    <SelectItem value="combined">Sheets + Private File</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

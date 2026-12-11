@@ -4,7 +4,6 @@ import type {
   DisputeResolutionInput,
   FulfillmentSweepResult,
   TicketMessageItem,
-  VaultBatchImportInput,
 } from '@/lib/services/repository';
 import type {
   Announcement,
@@ -26,9 +25,6 @@ import type {
   SupportTicket,
   TicketPriority,
   TicketStatus,
-  VaultExportPayload,
-  VaultItemSummary,
-  VaultSecretPayload,
   WalletTransaction,
 } from '@/lib/types/admin';
 import { DEFAULT_UNCONFIGURED_SETTINGS } from '@/lib/services/unconfigured-adapter';
@@ -203,70 +199,20 @@ export const serverApiAdminRepository: AdminDataRepository = {
     );
   },
 
-  async listVaultItems(filters) {
-    return apiGet<PaginatedResult<VaultItemSummary>>(
-      `/api/admin/vault${toQueryString({
-        search: filters.search,
-        status: filters.status,
-        sourceType: filters.sourceType,
-      })}`,
-      emptyFallback()
-    );
-  },
-
-  async importVaultBatch(input: VaultBatchImportInput) {
-    return apiMutate<{ batchCode: string; importedCount: number }>(
-      '/api/admin/vault/import',
-      'POST',
-      input
-    );
-  },
-
-  async revealVaultSecret(vaultItemId: string, reason: string) {
-    return apiMutate<VaultSecretPayload>(
-      `/api/admin/vault/${encodeURIComponent(vaultItemId)}/reveal`,
-      'POST',
-      { reason }
-    );
-  },
-
-  async exportVaultItems(vaultItemIds: string[], reason: string) {
-    return apiMutate<VaultExportPayload>('/api/admin/vault/export', 'POST', {
-      vaultItemIds,
-      reason,
-    });
-  },
-
-  async updateVaultItemStatus(vaultItemId: string, status: 'available' | 'quarantined') {
-    return apiMutate<{ id: string; status: 'available' | 'quarantined' }>(
-      `/api/admin/vault/${encodeURIComponent(vaultItemId)}`,
-      'PATCH',
-      { status }
-    );
-  },
-
-  async rotateVaultKeys() {
-    return apiMutate<{
-      activeKeyVersion: number;
-      rotatedCount: number;
-      remainingOldVersionCount: number;
-    }>('/api/admin/vault/rotate-keys', 'POST');
-  },
-
   async listInventorySyncSources() {
     return apiGet<PaginatedResult<InventorySyncSource>>(
-      '/api/admin/vault/sync-sheets',
+      '/api/admin/google-sheets/sync',
       emptyFallback()
     );
   },
 
   async createInventorySyncSource(input) {
-    return apiMutate<InventorySyncSource>('/api/admin/vault/sync-sources', 'POST', input);
+    return apiMutate<InventorySyncSource>('/api/admin/google-sheets/sources', 'POST', input);
   },
 
   async toggleInventorySyncSource(syncSourceId: string, isEnabled: boolean) {
     return apiMutate<{ id: string; isEnabled: boolean }>(
-      `/api/admin/vault/sync-sources/${encodeURIComponent(syncSourceId)}`,
+      `/api/admin/google-sheets/sources/${encodeURIComponent(syncSourceId)}`,
       'PATCH',
       { isEnabled }
     );
@@ -279,7 +225,7 @@ export const serverApiAdminRepository: AdminDataRepository = {
       imported: number;
       skipped: number;
       failed: number;
-    }>('/api/admin/vault/sync-sheets', 'POST', { syncSourceId });
+    }>('/api/admin/google-sheets/sync', 'POST', { syncSourceId });
   },
 
   async listOrders(filters) {

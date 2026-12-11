@@ -168,13 +168,6 @@ export const ownerSignInPreviewSchema = z.object({
 
 export type OwnerSignInPreviewValues = z.infer<typeof ownerSignInPreviewSchema>;
 
-export const vaultItemStatusUpdateSchema = z.object({
-  status: z.enum(['available', 'quarantined']),
-  reason: z.string().trim().max(300).optional(),
-});
-
-export type VaultItemStatusUpdateValues = z.infer<typeof vaultItemStatusUpdateSchema>;
-
 export const inventorySyncSourceFormSchema = z.object({
   label: z.string().trim().min(3, 'Provide a sync mapping label (min 3 characters).').max(80),
   spreadsheetId: z

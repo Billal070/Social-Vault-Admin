@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
 
   await writeAuditLog({
     actorUserId: auth.owner.userId,
-    category: 'vault_access',
+    category: 'catalog',
     action: 'google_sheets.source_created',
     targetEntity: `sync_source:${created.id}`,
     sensitivity: 'elevated',

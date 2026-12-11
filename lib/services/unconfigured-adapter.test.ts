@@ -55,14 +55,6 @@ test('unconfiguredAdminRepository mutations return BACKEND_NOT_CONNECTED without
       sortOrder: 1,
       isVisible: true,
     }),
-    unconfiguredAdminRepository.exportVaultItems(
-      ['11111111-1111-4111-8111-111111111111'],
-      'Owner audit verification'
-    ),
-    unconfiguredAdminRepository.updateVaultItemStatus(
-      '11111111-1111-4111-8111-111111111111',
-      'quarantined'
-    ),
     unconfiguredAdminRepository.toggleInventorySyncSource(
       '11111111-1111-4111-8111-111111111111',
       false

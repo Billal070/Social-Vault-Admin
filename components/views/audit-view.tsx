@@ -45,7 +45,7 @@ export function AuditView() {
     <div className="space-y-6">
       <PageHeader
         title="Audit & Security Logs"
-        description="Read-only accountability trail recording Owner sign-ins, Credential Vault reveal/export events, manual crypto deposit approvals, and settings changes."
+        description="Read-only accountability trail recording Owner sign-ins, manual crypto deposit approvals, order fulfillment events, and settings changes."
       />
 
       <BackendNoticeLine
@@ -74,7 +74,7 @@ export function AuditView() {
         isEmpty={!data || data.items.length === 0}
         emptyIcon={ShieldCheck}
         emptyTitle="No security audit records loaded yet"
-        emptyDescription="Every protected Credential Vault access, private file action, manual crypto deposit verification, and Owner session event will stream here once Supabase PostgreSQL is connected."
+        emptyDescription="Every protected private delivery action, manual crypto deposit verification, Google Sheets sync event, and Owner session event will stream here once Supabase PostgreSQL is connected."
       >
         {data?.items.map((log) => (
           <TableRow key={log.id}>

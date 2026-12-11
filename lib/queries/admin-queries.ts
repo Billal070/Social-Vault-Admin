@@ -13,8 +13,6 @@ import type {
   OrderFilterParams,
   ProductFilterParams,
   TicketFilterParams,
-  VaultBatchImportInput,
-  VaultFilterParams,
   WalletTxFilterParams,
 } from '@/lib/services/repository';
 import type {
@@ -33,7 +31,6 @@ export const adminQueryKeys = {
   overview: ['admin', 'overview'] as const,
   products: (filters: ProductFilterParams) => ['admin', 'products', filters] as const,
   categories: (filters: CategoryFilterParams) => ['admin', 'categories', filters] as const,
-  vaultItems: (filters: VaultFilterParams) => ['admin', 'vault-items', filters] as const,
   syncSources: ['admin', 'inventory-sync-sources'] as const,
   orders: (filters: OrderFilterParams) => ['admin', 'orders', filters] as const,
   disputes: (filters: DisputeFilterParams) => ['admin', 'disputes', filters] as const,
@@ -126,86 +123,6 @@ export function useUpdateCategoryMutation() {
   });
 }
 
-export function useVaultItemsQuery(filters: VaultFilterParams) {
-  return useQuery({
-    queryKey: adminQueryKeys.vaultItems(filters),
-    queryFn: () => getAdminRepository().listVaultItems(filters),
-  });
-}
-
-export function useImportVaultBatchMutation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: VaultBatchImportInput) => getAdminRepository().importVaultBatch(input),
-    onSuccess: (res) => {
-      if (res.ok) {
-        qc.invalidateQueries({ queryKey: ['admin', 'vault-items'] });
-        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
-        qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
-      }
-    },
-  });
-}
-
-export function useRevealVaultSecretMutation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ vaultItemId, reason }: { vaultItemId: string; reason: string }) =>
-      getAdminRepository().revealVaultSecret(vaultItemId, reason),
-    onSuccess: (res) => {
-      if (res.ok) {
-        qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
-        qc.invalidateQueries({ queryKey: ['admin', 'vault-items'] });
-      }
-    },
-  });
-}
-
-export function useExportVaultItemsMutation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ vaultItemIds, reason }: { vaultItemIds: string[]; reason: string }) =>
-      getAdminRepository().exportVaultItems(vaultItemIds, reason),
-    onSuccess: (res) => {
-      if (res.ok) {
-        qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
-      }
-    },
-  });
-}
-
-export function useUpdateVaultItemStatusMutation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      vaultItemId,
-      status,
-    }: {
-      vaultItemId: string;
-      status: 'available' | 'quarantined';
-    }) => getAdminRepository().updateVaultItemStatus(vaultItemId, status),
-    onSuccess: (res) => {
-      if (res.ok) {
-        qc.invalidateQueries({ queryKey: ['admin', 'vault-items'] });
-        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
-        qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
-      }
-    },
-  });
-}
-
-export function useRotateVaultKeysMutation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => getAdminRepository().rotateVaultKeys(),
-    onSuccess: (res) => {
-      if (res.ok) {
-        qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
-      }
-    },
-  });
-}
-
 export function useInventorySyncSourcesQuery() {
   return useQuery({
     queryKey: adminQueryKeys.syncSources,
@@ -247,7 +164,6 @@ export function useTriggerGoogleSheetSyncMutation() {
     onSuccess: (res) => {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: adminQueryKeys.syncSources });
-        qc.invalidateQueries({ queryKey: ['admin', 'vault-items'] });
         qc.invalidateQueries({ queryKey: ['admin', 'products'] });
         qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
       }
@@ -269,7 +185,6 @@ export function useRunFulfillmentSweepMutation() {
     onSuccess: (res) => {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: ['admin', 'orders'] });
-        qc.invalidateQueries({ queryKey: ['admin', 'vault-items'] });
         qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
       }
     },

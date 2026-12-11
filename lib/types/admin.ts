@@ -55,49 +55,6 @@ export interface Product {
   updatedAt: string;
 }
 
-export type VaultItemStatus = 'available' | 'reserved' | 'delivered' | 'quarantined';
-export type VaultSourceType = 'manual_batch' | 'google_sheets';
-
-/**
- * Safe list representation of a Credential Vault record.
- * Sensitive credentials (username, password, email password, recovery info, 2FA secrets)
- * are intentionally excluded from list payloads to enforce minimum necessary exposure.
- */
-export interface VaultItemSummary {
-  id: string;
-  productId: string;
-  productTitle: string;
-  batchCode: string;
-  sourceType: VaultSourceType;
-  hasPrivateDeliveryFile: boolean;
-  status: VaultItemStatus;
-  maskedIdentifier: string;
-  lastAuditedAt: string | null;
-  createdAt: string;
-}
-
-/**
- * Reserved contract for future server-authorized, audit-logged single-item reveal responses.
- * Never persisted in browser storage, Zustand state, or client logs.
- */
-export interface VaultSecretPayload {
-  vaultItemId: string;
-  username: string;
-  password: string;
-  email: string | null;
-  emailPassword: string | null;
-  twoFactorSecret: string | null;
-  recoveryInfo: string | null;
-  revealedAt: string;
-  auditLogId: string;
-}
-
-export interface VaultExportPayload {
-  auditLogId: string;
-  exportedCount: number;
-  content: string;
-}
-
 export interface InventorySyncSource {
   id: string;
   label: string;

@@ -23,10 +23,6 @@ import type {
   SupportTicket,
   TicketPriority,
   TicketStatus,
-  VaultExportPayload,
-  VaultItemStatus,
-  VaultItemSummary,
-  VaultSecretPayload,
   WalletTransaction,
   WalletTransactionType,
 } from '@/lib/types/admin';
@@ -50,12 +46,6 @@ export interface ProductFilterParams {
 export interface CategoryFilterParams {
   search?: string;
   platform?: string;
-}
-
-export interface VaultFilterParams {
-  search?: string;
-  status?: VaultItemStatus | 'all';
-  sourceType?: 'all' | 'manual_batch' | 'google_sheets';
 }
 
 export interface OrderFilterParams {
@@ -92,13 +82,6 @@ export interface TicketFilterParams {
 export interface AuditFilterParams {
   search?: string;
   category?: AuditEventCategory | 'all';
-}
-
-export interface VaultBatchImportInput {
-  productId: string;
-  templateId: 'fb-standard-4' | 'fb-2fa-5' | 'fb-full-6';
-  batchCode?: string;
-  rawLines: string;
 }
 
 export interface CryptoDepositReviewInput {
@@ -145,25 +128,6 @@ export interface AdminDataRepository {
   listCategories(filters: CategoryFilterParams): Promise<PaginatedResult<Category>>;
   createCategory(input: CategoryFormValues): Promise<MutationOutcome<Category>>;
   updateCategory(categoryId: string, input: CategoryFormValues): Promise<MutationOutcome<Category>>;
-  listVaultItems(filters: VaultFilterParams): Promise<PaginatedResult<VaultItemSummary>>;
-  importVaultBatch(
-    input: VaultBatchImportInput
-  ): Promise<MutationOutcome<{ batchCode: string; importedCount: number }>>;
-  revealVaultSecret(
-    vaultItemId: string,
-    reason: string
-  ): Promise<MutationOutcome<VaultSecretPayload>>;
-  exportVaultItems(
-    vaultItemIds: string[],
-    reason: string
-  ): Promise<MutationOutcome<VaultExportPayload>>;
-  updateVaultItemStatus(
-    vaultItemId: string,
-    status: 'available' | 'quarantined'
-  ): Promise<MutationOutcome<{ id: string; status: 'available' | 'quarantined' }>>;
-  rotateVaultKeys(): Promise<
-    MutationOutcome<{ activeKeyVersion: number; rotatedCount: number; remainingOldVersionCount: number }>
-  >;
   listInventorySyncSources(): Promise<PaginatedResult<InventorySyncSource>>;
   createInventorySyncSource(
     input: InventorySyncSourceFormValues

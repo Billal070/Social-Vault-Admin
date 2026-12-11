@@ -88,7 +88,7 @@ export function OrdersView() {
     <div className="space-y-6">
       <PageHeader
         title="Orders & Fulfillment"
-        description="Track USD wallet purchases, vault unit allocations, durable outbox fulfillment, and private XLSX delivery files across Social Vault."
+        description="Track USD wallet purchases, Google Sheets inventory allocations, durable outbox fulfillment, and private XLSX delivery files across Social Vault."
         actions={
           <Button
             type="button"
@@ -130,7 +130,7 @@ export function OrdersView() {
         isEmpty={!data || data.items.length === 0}
         emptyIcon={ShoppingBag}
         emptyTitle="No orders recorded yet"
-        emptyDescription="Buyer purchases paid via USD wallet balances will appear here with fulfillment state, warranty timestamps, and protected vault/file references."
+        emptyDescription="Buyer purchases paid via USD wallet balances will appear here with fulfillment state, warranty timestamps, and private delivery file references."
       >
         {data?.items.map((order) => (
           <TableRow key={order.id}>

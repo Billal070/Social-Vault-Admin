@@ -1,11 +1,18 @@
 import crypto from 'node:crypto';
 import ExcelJS from 'exceljs';
-import type { VaultCredentialPayload } from '@/lib/server/vault-crypto';
+export interface DeliveryCredentialPayload {
+  username: string;
+  password: string;
+  email: string | null;
+  emailPassword: string | null;
+  twoFactorSecret: string | null;
+  recoveryInfo: string | null;
+}
 
 export interface DeliveryCredentialRow {
   productTitle: string;
   allocationKind: 'initial' | 'replacement';
-  credentials: VaultCredentialPayload;
+  credentials: DeliveryCredentialPayload;
 }
 
 export interface BuildDeliveryWorkbookInput {

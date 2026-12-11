@@ -95,7 +95,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error: 'SOURCE_DISABLED',
-        message: 'Enable this sync source before triggering a Google Sheets import.',
+        message: 'Enable this sync source before triggering a Google Sheets sync.',
       },
       { status: 409, headers: NO_STORE_HEADERS }
     );

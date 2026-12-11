@@ -57,7 +57,7 @@ export async function PATCH(
 
   await writeAuditLog({
     actorUserId: auth.owner.userId,
-    category: 'vault_access',
+    category: 'catalog',
     action: 'google_sheets.source_updated',
     targetEntity: `sync_source:${data.id}`,
     sensitivity: 'elevated',

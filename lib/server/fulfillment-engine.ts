@@ -5,13 +5,10 @@ import {
   type DeliveryCredentialRow,
 } from '@/lib/server/delivery-xlsx';
 import {
+  fetchSheetCredentialsForItems,
   writeBackDeliveredSheetRows,
   type DeliveredSheetItemRef,
 } from '@/lib/server/google-sheets';
-import {
-  decryptVaultPayload,
-  loadVaultKeyRingFromEnv,
-} from '@/lib/server/vault-crypto';
 
 export interface ClaimedFulfillmentJob {
   id: string;
@@ -41,11 +38,11 @@ export interface ProcessJobOutcome {
  * Processes a single lease-claimed outbox job deterministically and idempotently:
  *   1. Independently loads order, buyer email, and committed order_item_allocations from Postgres
  *   2. For initial_order / dispute_replacement:
- *        - Decrypts ONLY the assigned vault_item_secrets (AES-256-GCM + row-bound AAD)
+ *        - Fetches assigned delivery rows directly from the configured Google Sheets source
  *        - Builds deterministic v{delivery_version}-delivery.xlsx in memory
  *        - Uploads to private-deliveries bucket with upsert: true (crash-safe)
  *        - Calls finalize_order_fulfillment() verifying lease_token
- *   3. Executes safe targeted Google Sheets write-back for any google_sheets vault items
+ *   3. Executes safe targeted Google Sheets write-back for delivered items
  *      (enqueuing a separate sheet_writeback_retry job on transient API errors without
  *       affecting the buyer's delivered XLSX)
  */
@@ -74,7 +71,7 @@ export async function processClaimedFulfillmentJob(
 
     const buyerEmail = (buyerProfile?.email as string) || 'buyer@socialvault';
 
-    // Load committed allocations + vault metadata + product titles
+    // Load committed allocations + sheet item metadata + product titles
     const { data: allocations, error: allocErr } = await service
       .from('order_item_allocations')
       .select(
@@ -84,42 +81,49 @@ export async function processClaimedFulfillmentJob(
       .order('allocated_at', { ascending: true });
 
     if (allocErr || !allocations || allocations.length === 0) {
-      throw new Error(`No committed vault allocations exist for order ${job.order_id}.`);
+      throw new Error(`No committed inventory allocations exist for order ${job.order_id}.`);
     }
 
     let storagePath: string | null = job.storage_object_path;
 
     if (job.job_type === 'initial_order' || job.job_type === 'dispute_replacement') {
-      const vaultIds = allocations.map((a) => a.vault_item_id as string);
-      const { data: secretRows, error: secretErr } = await service
-        .from('vault_item_secrets')
-        .select('vault_item_id, ciphertext, iv, auth_tag, key_version')
-        .in('vault_item_id', vaultIds);
+      const sheetFetchRefs: DeliveredSheetItemRef[] = allocations.map((alloc) => {
+        const vi = (Array.isArray(alloc.vault_items) ? alloc.vault_items[0] : alloc.vault_items) as {
+          id?: string;
+          source_type?: string;
+          sync_source_id?: string | null;
+          source_record_id?: string | null;
+          source_row_fingerprint?: string | null;
+        } | null;
 
-      if (secretErr || !secretRows || secretRows.length !== vaultIds.length) {
-        throw new Error('Encrypted credential secrets missing for one or more allocated vault items.');
-      }
-
-      const secretMap = new Map(
-        secretRows.map((s) => [
-          s.vault_item_id as string,
-          {
-            ciphertext: s.ciphertext as string,
-            iv: s.iv as string,
-            authTag: s.auth_tag as string,
-            keyVersion: Number(s.key_version),
-          },
-        ])
-      );
-
-      const keyRing = loadVaultKeyRingFromEnv();
-      const rows: DeliveryCredentialRow[] = allocations.map((alloc) => {
-        const vaultId = alloc.vault_item_id as string;
-        const enc = secretMap.get(vaultId);
-        if (!enc) {
-          throw new Error(`Missing ciphertext for allocated vault item ${vaultId}.`);
+        if (
+          !vi ||
+          vi.source_type !== 'google_sheets' ||
+          !vi.sync_source_id ||
+          !vi.source_record_id ||
+          !vi.source_row_fingerprint
+        ) {
+          throw new Error(
+            `Allocated inventory item ${alloc.vault_item_id as string} is not linked to a Google Sheets source.`
+          );
         }
-        const credentials = decryptVaultPayload(vaultId, enc, keyRing);
+
+        return {
+          vaultItemId: alloc.vault_item_id as string,
+          syncSourceId: vi.sync_source_id,
+          sourceRecordId: vi.source_record_id,
+          sourceRowFingerprint: vi.source_row_fingerprint,
+        };
+      });
+
+      const sheetPayloadMap = await fetchSheetCredentialsForItems(sheetFetchRefs);
+
+      const rows: DeliveryCredentialRow[] = allocations.map((alloc) => {
+        const itemId = alloc.vault_item_id as string;
+        const credentials = sheetPayloadMap.get(itemId);
+        if (!credentials) {
+          throw new Error(`Google Sheets delivery payload missing for allocated item ${itemId}.`);
+        }
         const orderItemObj = Array.isArray(alloc.order_items)
           ? alloc.order_items[0]
           : alloc.order_items;

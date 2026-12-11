@@ -101,12 +101,12 @@ export function DisputesView() {
     <div className="space-y-6">
       <PageHeader
         title="Disputes & Replacements"
-        description="Review warranty claims for invalid credentials or access issues, allocate replacement vault units, or issue USD wallet credits."
+        description="Review warranty claims for invalid credentials or access issues, allocate replacement inventory units, or issue USD wallet credits."
       />
 
       <BackendNoticeLine
         connected={isConnected}
-        text="Dispute resolution actions (FIFO Vault Replacement, USD Wallet Refund, Close Claim) execute atomically and are audit-logged server-side."
+        text="Dispute resolution actions (FIFO Replacement, USD Wallet Refund, Close Claim) execute atomically and are audit-logged server-side."
       />
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">

@@ -42,10 +42,6 @@ const READINESS_CHECKS = [
     detail: 'Owner-only Row Level Security policies and Next.js server session verification',
   },
   {
-    title: 'Credential Vault Encryption at Rest',
-    detail: 'Server-side encryption keys, redacted list endpoints, protected reveal/export, and audit logging',
-  },
-  {
     title: 'Manual Crypto Deposit Verification',
     detail: 'Atomic PostgreSQL approval transactions updating buyer USD wallet ledgers',
   },
@@ -129,7 +125,7 @@ export function SettingsView() {
     <div className="space-y-6">
       <PageHeader
         title="Platform Settings"
-        description="Single-Owner configuration for Social Vault marketplace identity, cryptocurrency deposit rules, vault defaults, and optional security preferences."
+        description="Single-Owner configuration for Social Vault marketplace identity, cryptocurrency deposit rules, Google Sheets delivery defaults, and optional security preferences."
         showSkeletonToggle={false}
         actions={
           <Button
@@ -159,7 +155,7 @@ export function SettingsView() {
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="general">General & Brand</TabsTrigger>
             <TabsTrigger value="crypto">Crypto Deposits</TabsTrigger>
-            <TabsTrigger value="vault">Vault, Sheets & Delivery</TabsTrigger>
+            <TabsTrigger value="delivery">Sheets & Delivery</TabsTrigger>
             <TabsTrigger value="owner">Owner Security</TabsTrigger>
             <TabsTrigger value="readiness">Backend Readiness</TabsTrigger>
           </TabsList>
@@ -259,12 +255,12 @@ export function SettingsView() {
             </div>
           </TabsContent>
 
-          {/* Vault, Sheets & Delivery Tab */}
-          <TabsContent value="vault">
+          {/* Sheets & Delivery Tab */}
+          <TabsContent value="delivery">
             <div className="rounded-xl border border-border bg-card p-6 space-y-5 max-w-2xl">
               <div>
                 <h2 className="text-sm font-semibold text-foreground">
-                  Credential Vault, Google Sheets & Private Delivery
+                  Google Sheets &amp; Private Delivery
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Internal-only operational defaults. Never exposed on the Social Vault Buyer Website.
@@ -325,8 +321,7 @@ export function SettingsView() {
                     Google Sheets Inventory Sync
                   </Label>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Enable server-side ingestion from private Owner spreadsheets into encrypted
-                    Supabase vault items via Vault &rarr; Sync Sources.
+                    Enable server-side Google Sheets inventory sync and delivery write-back.
                   </p>
                 </div>
                 <Switch
@@ -418,8 +413,8 @@ export function SettingsView() {
                     Supabase PostgreSQL Backend Architecture
                   </h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Migrations 001–007, Owner-only API routes, AES-256-GCM vault encryption, and
-                    private Storage delivery signing are wired server-side.
+                    Migrations 001–007, Owner-only API routes, Google Sheets sync, and private
+                    Storage delivery signing are wired server-side.
                   </p>
                 </div>
                 <span className="font-mono text-xs text-muted-foreground whitespace-nowrap shrink-0">

@@ -94,30 +94,6 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('category update');
   },
 
-  async listVaultItems() {
-    return emptyPage();
-  },
-
-  async importVaultBatch() {
-    return notConnectedMutation('encrypted credential batch import');
-  },
-
-  async revealVaultSecret() {
-    return notConnectedMutation('protected credential reveal');
-  },
-
-  async exportVaultItems() {
-    return notConnectedMutation('audited credential export');
-  },
-
-  async updateVaultItemStatus() {
-    return notConnectedMutation('vault item quarantine/restore');
-  },
-
-  async rotateVaultKeys() {
-    return notConnectedMutation('vault encryption key rotation');
-  },
-
   async listInventorySyncSources() {
     return emptyPage();
   },

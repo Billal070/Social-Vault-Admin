@@ -2,13 +2,7 @@ import crypto from 'node:crypto';
 import { JWT } from 'google-auth-library';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { writeAuditLog } from '@/lib/server/audit';
-import {
-  computeSourceRowFingerprint,
-  encryptVaultPayload,
-  loadVaultKeyRingFromEnv,
-  type VaultCredentialPayload,
-} from '@/lib/server/vault-crypto';
-import { maskIdentifier } from '@/lib/vault/parser';
+import type { DeliveryCredentialPayload } from '@/lib/server/delivery-xlsx';
 
 export interface GoogleSheetColumnMapping {
   source_record_id_col: string;
@@ -35,6 +29,32 @@ export interface SyncSourceRecord {
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 const SHEETS_SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
+
+/**
+ * Masks an identifier for safe display metadata without exposing raw credentials.
+ */
+export function maskIdentifier(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '—';
+  if (trimmed.length <= 3) return '***';
+  if (trimmed.length <= 6) {
+    return `${trimmed.slice(0, 1)}***${trimmed.slice(-1)}`;
+  }
+  return `${trimmed.slice(0, 2)}${'*'.repeat(Math.min(6, trimmed.length - 4))}${trimmed.slice(-2)}`;
+}
+
+/**
+ * Computes a deterministic SHA-256 fingerprint of a Google Sheets row's stable
+ * source_record_id + primary identifier to detect external row edits or corruption
+ * before reading or writing back to the sheet.
+ */
+export function computeSourceRowFingerprint(
+  sourceRecordId: string,
+  primaryIdentifier: string
+): string {
+  const normalized = `${sourceRecordId.trim()}::${primaryIdentifier.trim().toLowerCase()}`;
+  return crypto.createHash('sha256').update(normalized, 'utf8').digest('hex');
+}
 
 function getGoogleServiceAccountAuth(): JWT {
   const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim();
@@ -133,8 +153,9 @@ function findHeaderIndex(headers: string[], columnName: string | undefined): num
 }
 
 /**
- * Imports available rows from a configured Google Sheet into encrypted vault_items + vault_item_secrets.
- * Enforces mandatory non-empty stable source_record_id and computes HMAC source_row_fingerprint.
+ * Syncs available row references from a configured Google Sheet into inventory tracking
+ * without storing encrypted credential copies in the database.
+ * Enforces mandatory non-empty stable source_record_id and computes SHA-256 source_row_fingerprint.
  */
 export async function syncGoogleSheetSource(
   syncSourceId: string,
@@ -188,7 +209,6 @@ export async function syncGoogleSheetSource(
   let failed = 0;
 
   try {
-    const keyRing = loadVaultKeyRingFromEnv();
     const sheetData = await readGoogleSheetTab(
       typedSource.spreadsheet_id,
       typedSource.sheet_tab_name
@@ -198,10 +218,6 @@ export async function syncGoogleSheetSource(
     const userIdx = findHeaderIndex(sheetData.headers, mapping.username_col);
     const passIdx = findHeaderIndex(sheetData.headers, mapping.password_col);
     const statusIdx = findHeaderIndex(sheetData.headers, mapping.status_col);
-    const emailIdx = findHeaderIndex(sheetData.headers, mapping.email_col);
-    const emailPassIdx = findHeaderIndex(sheetData.headers, mapping.email_password_col);
-    const twoFaIdx = findHeaderIndex(sheetData.headers, mapping.two_factor_secret_col);
-    const recIdx = findHeaderIndex(sheetData.headers, mapping.recovery_info_col);
 
     if (idIdx < 0 || userIdx < 0 || passIdx < 0 || statusIdx < 0) {
       throw new Error(
@@ -250,20 +266,11 @@ export async function syncGoogleSheetSource(
       }
       seenInSheet.add(recordId);
 
-      const vaultItemId = crypto.randomUUID();
+      const itemId = crypto.randomUUID();
       const fingerprint = computeSourceRowFingerprint(recordId, username);
-      const payload: VaultCredentialPayload = {
-        username,
-        password,
-        email: emailIdx >= 0 ? row.values[emailIdx] || null : null,
-        emailPassword: emailPassIdx >= 0 ? row.values[emailPassIdx] || null : null,
-        twoFactorSecret: twoFaIdx >= 0 ? row.values[twoFaIdx] || null : null,
-        recoveryInfo: recIdx >= 0 ? row.values[recIdx] || null : null,
-      };
-      const encrypted = encryptVaultPayload(vaultItemId, payload, keyRing);
 
       const { error: itemErr } = await service.from('vault_items').insert({
-        id: vaultItemId,
+        id: itemId,
         product_id: typedSource.target_product_id,
         batch_code: batchCode,
         source_type: 'google_sheets',
@@ -277,20 +284,6 @@ export async function syncGoogleSheetSource(
       });
 
       if (itemErr) {
-        failed += 1;
-        continue;
-      }
-
-      const { error: secretErr } = await service.from('vault_item_secrets').insert({
-        vault_item_id: vaultItemId,
-        ciphertext: encrypted.ciphertext,
-        iv: encrypted.iv,
-        auth_tag: encrypted.authTag,
-        key_version: encrypted.keyVersion,
-      });
-
-      if (secretErr) {
-        await service.from('vault_items').delete().eq('id', vaultItemId);
         failed += 1;
         continue;
       }
@@ -323,7 +316,7 @@ export async function syncGoogleSheetSource(
 
     await writeAuditLog({
       actorUserId,
-      category: 'vault_access',
+      category: 'catalog',
       action: 'google_sheets.import_completed',
       targetEntity: `sync_source:${typedSource.id}`,
       sensitivity: 'elevated',
@@ -367,10 +360,105 @@ export interface DeliveredSheetItemRef {
 }
 
 /**
- * Safe two-way write-back for delivered Google Sheets vault rows:
+ * Fetches delivery payloads directly from the configured Google Sheets tabs
+ * for allocated inventory rows, verifying exact source_record_id uniqueness
+ * and source_row_fingerprint integrity.
+ */
+export async function fetchSheetCredentialsForItems(
+  items: DeliveredSheetItemRef[]
+): Promise<Map<string, DeliveryCredentialPayload>> {
+  const service = createSupabaseServiceClient();
+  const result = new Map<string, DeliveryCredentialPayload>();
+  if (items.length === 0) {
+    return result;
+  }
+
+  const bySource = new Map<string, DeliveredSheetItemRef[]>();
+  for (const item of items) {
+    const list = bySource.get(item.syncSourceId) ?? [];
+    list.push(item);
+    bySource.set(item.syncSourceId, list);
+  }
+
+  for (const [syncSourceId, sourceItems] of bySource.entries()) {
+    const { data: source, error: sourceErr } = await service
+      .from('inventory_sync_sources')
+      .select('id, spreadsheet_id, sheet_tab_name, column_mapping')
+      .eq('id', syncSourceId)
+      .maybeSingle();
+
+    if (sourceErr || !source) {
+      throw new Error(`Google Sheets sync source ${syncSourceId} not found for order fulfillment.`);
+    }
+
+    const mapping = source.column_mapping as unknown as GoogleSheetColumnMapping;
+    const sheetData = await readGoogleSheetTab(
+      source.spreadsheet_id as string,
+      source.sheet_tab_name as string
+    );
+
+    const idIdx = findHeaderIndex(sheetData.headers, mapping.source_record_id_col);
+    const userIdx = findHeaderIndex(sheetData.headers, mapping.username_col);
+    const passIdx = findHeaderIndex(sheetData.headers, mapping.password_col);
+    const emailIdx = findHeaderIndex(sheetData.headers, mapping.email_col);
+    const emailPassIdx = findHeaderIndex(sheetData.headers, mapping.email_password_col);
+    const twoFaIdx = findHeaderIndex(sheetData.headers, mapping.two_factor_secret_col);
+    const recIdx = findHeaderIndex(sheetData.headers, mapping.recovery_info_col);
+
+    if (idIdx < 0 || userIdx < 0 || passIdx < 0) {
+      throw new Error(
+        'Required delivery columns (source_record_id, username, password) missing in Google Sheet header row.'
+      );
+    }
+
+    for (const item of sourceItems) {
+      const matches = sheetData.rows.filter(
+        (r) => (r.values[idIdx] ?? '').trim() === item.sourceRecordId.trim()
+      );
+
+      if (matches.length !== 1) {
+        throw new Error(
+          matches.length === 0
+            ? `Google Sheets row "${item.sourceRecordId}" not found for order fulfillment.`
+            : `Duplicate Google Sheets row "${item.sourceRecordId}" detected during order fulfillment.`
+        );
+      }
+
+      const row = matches[0];
+      const username = row.values[userIdx] ?? '';
+      const password = row.values[passIdx] ?? '';
+      if (!username || !password) {
+        throw new Error(
+          `Google Sheets row "${item.sourceRecordId}" is missing required delivery values.`
+        );
+      }
+
+      const computedFp = computeSourceRowFingerprint(item.sourceRecordId, username);
+      if (item.sourceRowFingerprint && computedFp !== item.sourceRowFingerprint) {
+        throw new Error(
+          `Google Sheets row "${item.sourceRecordId}" failed fingerprint integrity verification.`
+        );
+      }
+
+      result.set(item.vaultItemId, {
+        username,
+        password,
+        email: emailIdx >= 0 ? row.values[emailIdx] || null : null,
+        emailPassword: emailPassIdx >= 0 ? row.values[emailPassIdx] || null : null,
+        twoFactorSecret: twoFaIdx >= 0 ? row.values[twoFaIdx] || null : null,
+        recoveryInfo: recIdx >= 0 ? row.values[recIdx] || null : null,
+      });
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Safe two-way write-back for delivered Google Sheets inventory rows:
  *   - Dynamically scans the Sheet tab for source_record_id (NEVER relies on stale row numbers)
  *   - Confirms exactly ONE row matches source_record_id
- *   - Recomputes and verifies HMAC source_row_fingerprint against the Sheet's primary identifier
+ *   - Recomputes and verifies SHA-256 source_row_fingerprint against the Sheet's primary identifier
  *   - Confirms the row is not already Sold to a DIFFERENT Order ID
  *   - Updates ONLY Status ('Sold'), Order ID, and Buyer ID via values.batchUpdate
  *   - Aborts conflicting rows cleanly without mutating any Sheet cell and logs an elevated alert
@@ -443,7 +531,7 @@ export async function writeBackDeliveredSheetRows(params: {
       const buyerColLetter = columnIndexToA1(buyerColIdx);
 
       const batchData: Array<{ range: string; values: string[][] }> = [];
-      const approvedVaultIds: string[] = [];
+      const approvedItemIds: string[] = [];
 
       for (const item of sourceItems) {
         const matches = sheetData.rows.filter(
@@ -484,7 +572,7 @@ export async function writeBackDeliveredSheetRows(params: {
                   values: [[params.buyerUserId]],
                 }
               );
-              approvedVaultIds.push(item.vaultItemId);
+              approvedItemIds.push(item.vaultItemId);
             }
           }
         }
@@ -501,9 +589,9 @@ export async function writeBackDeliveredSheetRows(params: {
 
           await writeAuditLog({
             actorUserId: null,
-            category: 'vault_access',
+            category: 'catalog',
             action: 'google_sheets.writeback_conflict_aborted',
-            targetEntity: `vault_item:${item.vaultItemId}`,
+            targetEntity: `inventory_item:${item.vaultItemId}`,
             sensitivity: 'elevated',
             metadata: {
               orderId: params.orderId,
@@ -544,9 +632,9 @@ export async function writeBackDeliveredSheetRows(params: {
             sheet_writeback_error: null,
             sheet_written_back_at: nowIso,
           })
-          .in('id', approvedVaultIds);
+          .in('id', approvedItemIds);
 
-        syncedCount += approvedVaultIds.length;
+        syncedCount += approvedItemIds.length;
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Transient Google Sheets write-back error.';
