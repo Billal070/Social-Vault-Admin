@@ -1,7 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { isSupabaseAdminConfigured } from '@/lib/supabase/config';
+import { getPinnedOwnerUserId, isSupabaseAdminConfigured } from '@/lib/supabase/config';
 import { createSupabaseServerClient, createSupabaseServiceClient } from '@/lib/supabase/server';
-import { isOriginAllowed, NO_STORE_HEADERS } from '@/lib/server/auth-helpers';
+import {
+  evaluateOwnerAuthorization,
+  isOriginAllowed,
+  NO_STORE_HEADERS,
+  type OwnerProfileRecord,
+} from '@/lib/server/auth-helpers';
 
 export { isOriginAllowed, NO_STORE_HEADERS };
 
@@ -21,7 +26,7 @@ export type OwnerAuthResult =
  * Enforces:
  *   1. Same-origin verification on mutating methods
  *   2. Supabase auth.getUser() server-side JWT validation
- *   3. Optional OWNER_USER_ID pin match
+ *   3. Optional OWNER_USER_ID pin match (normalized, case-insensitive)
  *   4. profiles.role === 'owner' AND profiles.standing === 'active'
  */
 export async function requireOwnerSession(req: NextRequest): Promise<OwnerAuthResult> {
@@ -60,18 +65,18 @@ export async function requireOwnerSession(req: NextRequest): Promise<OwnerAuthRe
       ok: false,
       response: NextResponse.json(
         { error: 'UNAUTHORIZED', message: 'Owner authentication is required.' },
-        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+        { status: 401, headers: NO_STORE_HEADERS }
       ),
     };
   }
 
-  const pinnedOwnerId = process.env.OWNER_USER_ID?.trim();
-  if (pinnedOwnerId && user.id !== pinnedOwnerId) {
+  const pinnedOwnerId = getPinnedOwnerUserId();
+  if (pinnedOwnerId && user.id.trim().toLowerCase() !== pinnedOwnerId) {
     return {
       ok: false,
       response: NextResponse.json(
         { error: 'FORBIDDEN', message: 'Account does not match the authorized Owner.' },
-        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+        { status: 403, headers: NO_STORE_HEADERS }
       ),
     };
   }
@@ -83,22 +88,47 @@ export async function requireOwnerSession(req: NextRequest): Promise<OwnerAuthRe
     .eq('id', user.id)
     .maybeSingle();
 
-  if (profileError || !profile || profile.role !== 'owner' || profile.standing !== 'active') {
+  if (profileError) {
+    console.error('[auth/session] Service profile lookup failed', {
+      code: profileError.code ?? null,
+      message: profileError.message ?? 'unknown',
+    });
     return {
       ok: false,
       response: NextResponse.json(
-        { error: 'FORBIDDEN', message: 'Single Owner authorization check failed.' },
-        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+        {
+          error: 'PROFILE_LOOKUP_FAILED',
+          message: 'Unable to verify Owner profile due to a server database error.',
+        },
+        { status: 500, headers: NO_STORE_HEADERS }
       ),
     };
   }
 
+  const decision = evaluateOwnerAuthorization({
+    userId: user.id,
+    profile: (profile as OwnerProfileRecord | null) ?? null,
+    pinnedOwnerId,
+  });
+
+  if (!decision.authorized) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: 'FORBIDDEN', message: 'Single Owner authorization check failed.' },
+        { status: 403, headers: NO_STORE_HEADERS }
+      ),
+    };
+  }
+
+  const verifiedProfile = profile as OwnerProfileRecord;
+
   return {
     ok: true,
     owner: {
-      userId: profile.id as string,
-      email: (profile.email as string) || user.email || '',
-      displayName: (profile.display_name as string) || 'Marketplace Owner',
+      userId: verifiedProfile.id,
+      email: verifiedProfile.email || user.email || '',
+      displayName: verifiedProfile.display_name || 'Marketplace Owner',
     },
   };
 }

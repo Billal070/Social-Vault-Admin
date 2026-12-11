@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
-import { isSupabasePublicConfigured } from '@/lib/supabase/config';
+import {
+  getPinnedOwnerUserId,
+  getPublicSupabaseEnv,
+  isSupabasePublicConfigured,
+} from '@/lib/supabase/config';
+import { evaluateOwnerAuthorization } from '@/lib/server/auth-helpers';
 
 const PUBLIC_PATHS = new Set(['/login']);
 
@@ -19,27 +24,24 @@ export async function middleware(request: NextRequest) {
   }
 
   let response = NextResponse.next({ request });
+  const { url, anonKey } = getPublicSupabaseEnv();
 
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) => {
-            request.cookies.set(name, value);
-          });
-          response = NextResponse.next({ request });
-          cookiesToSet.forEach(({ name, value, options }) => {
-            response.cookies.set(name, value, options);
-          });
-        },
+  const supabase = createServerClient(url, anonKey, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
       },
-    }
-  );
+      setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value }) => {
+          request.cookies.set(name, value);
+        });
+        response = NextResponse.next({ request });
+        cookiesToSet.forEach(({ name, value, options }) => {
+          response.cookies.set(name, value, options);
+        });
+      },
+    },
+  });
 
   const {
     data: { user },
@@ -58,21 +60,29 @@ export async function middleware(request: NextRequest) {
   }
 
   // Verify single-Owner eligibility via RLS-authorized own-profile read (no service_role in Edge middleware)
-  const pinnedOwnerId = process.env.OWNER_USER_ID?.trim();
-  let isVerifiedOwner = !pinnedOwnerId || user.id === pinnedOwnerId;
+  const pinnedOwnerId = getPinnedOwnerUserId();
+  let isVerifiedOwner = !pinnedOwnerId || user.id.trim().toLowerCase() === pinnedOwnerId;
 
   if (isVerifiedOwner) {
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('role, standing')
+      .select('id, role, standing')
       .eq('id', user.id)
       .maybeSingle();
 
     isVerifiedOwner =
       !profileError &&
-      Boolean(profile) &&
-      profile?.role === 'owner' &&
-      profile?.standing === 'active';
+      evaluateOwnerAuthorization({
+        userId: user.id,
+        profile: profile
+          ? {
+              id: profile.id as string,
+              role: profile.role as string | null,
+              standing: profile.standing as string | null,
+            }
+          : null,
+        pinnedOwnerId,
+      }).authorized;
   }
 
   if (!isVerifiedOwner) {

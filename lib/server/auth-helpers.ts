@@ -75,3 +75,58 @@ export const NO_STORE_HEADERS: Readonly<Record<string, string>> = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
   Pragma: 'no-cache',
 };
+
+export interface OwnerProfileRecord {
+  id: string;
+  email?: string | null;
+  display_name?: string | null;
+  role: string | null;
+  standing: string | null;
+}
+
+export type OwnerDenialReason =
+  | 'profile_not_found'
+  | 'role_not_owner'
+  | 'standing_not_active'
+  | 'owner_id_mismatch';
+
+export type OwnerAuthorizationDecision =
+  | { authorized: true }
+  | { authorized: false; reason: OwnerDenialReason };
+
+/**
+ * Pure, Edge-safe single-Owner authorization evaluator shared across
+ * POST /api/auth/login, GET /api/auth/me, requireOwnerSession, and middleware.
+ */
+export function evaluateOwnerAuthorization(input: {
+  userId: string;
+  profile: OwnerProfileRecord | null;
+  pinnedOwnerId: string | null;
+}): OwnerAuthorizationDecision {
+  const { userId, profile, pinnedOwnerId } = input;
+  const normalizedPinned = pinnedOwnerId?.trim().toLowerCase() || null;
+  const normalizedUserId = userId.trim().toLowerCase();
+
+  if (normalizedPinned && normalizedUserId !== normalizedPinned) {
+    return { authorized: false, reason: 'owner_id_mismatch' };
+  }
+
+  if (!profile) {
+    return { authorized: false, reason: 'profile_not_found' };
+  }
+
+  const normalizedProfileId = profile.id.trim().toLowerCase();
+  if (normalizedPinned && normalizedProfileId !== normalizedPinned) {
+    return { authorized: false, reason: 'owner_id_mismatch' };
+  }
+
+  if (profile.role !== 'owner') {
+    return { authorized: false, reason: 'role_not_owner' };
+  }
+
+  if (profile.standing !== 'active') {
+    return { authorized: false, reason: 'standing_not_active' };
+  }
+
+  return { authorized: true };
+}
