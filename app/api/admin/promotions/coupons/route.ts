@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { couponFormSchema } from '@/lib/schemas/admin';
 import { parseUsdToCents } from '@/lib/format/currency';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 
@@ -16,7 +16,10 @@ export async function GET(req: NextRequest) {
     .order('created_at', { ascending: false });
 
   if (error) {
-    return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   const items = (data ?? []).map((row) => ({
@@ -31,11 +34,14 @@ export async function GET(req: NextRequest) {
     expiresAt: (row.expires_at as string | null) ?? null,
   }));
 
-  return NextResponse.json({
-    items,
-    totalCount: items.length,
-    meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
-  });
+  return NextResponse.json(
+    {
+      items,
+      totalCount: items.length,
+      meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -50,7 +56,7 @@ export async function POST(req: NextRequest) {
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Invalid coupon values.',
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -62,7 +68,7 @@ export async function POST(req: NextRequest) {
   if (v.discountType === 'percentage' && discountValue > 100) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Percentage discount cannot exceed 100%.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -70,8 +76,20 @@ export async function POST(req: NextRequest) {
   if (maxRedemptions !== null && (!Number.isInteger(maxRedemptions) || maxRedemptions <= 0)) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Max redemptions must be a positive whole number.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
+  }
+
+  let expiresAtIso: string | null = null;
+  if (v.expiresAt && v.expiresAt.trim().length > 0) {
+    const parsedDate = new Date(v.expiresAt.trim());
+    if (Number.isNaN(parsedDate.getTime())) {
+      return NextResponse.json(
+        { error: 'VALIDATION_ERROR', message: 'Expiry date must be a valid calendar date.' },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+    expiresAtIso = parsedDate.toISOString();
   }
 
   const service = createSupabaseServiceClient();
@@ -83,7 +101,7 @@ export async function POST(req: NextRequest) {
       discount_value: discountValue,
       min_spend_usd_cents: minSpendCents,
       max_redemptions: maxRedemptions,
-      expires_at: v.expiresAt ? new Date(v.expiresAt).toISOString() : null,
+      expires_at: expiresAtIso,
       status: 'active',
     })
     .select('*')
@@ -92,7 +110,7 @@ export async function POST(req: NextRequest) {
   if (error || !data) {
     return NextResponse.json(
       { error: 'DB_ERROR', message: error?.message ?? 'Failed to create coupon.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -121,6 +139,6 @@ export async function POST(req: NextRequest) {
         expiresAt: data.expires_at,
       },
     },
-    { status: 201 }
+    { status: 201, headers: NO_STORE_HEADERS }
   );
 }

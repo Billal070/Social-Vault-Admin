@@ -3,15 +3,23 @@ import { ownerSignInPreviewSchema } from '@/lib/schemas/admin';
 import { isSupabaseAdminConfigured } from '@/lib/supabase/config';
 import { createSupabaseServerClient, createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
+import { isOriginAllowed, NO_STORE_HEADERS } from '@/lib/server/auth';
 
 export async function POST(req: NextRequest) {
+  if (!isOriginAllowed(req)) {
+    return NextResponse.json(
+      { error: 'FORBIDDEN_ORIGIN', message: 'Cross-origin authentication request rejected.' },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
   if (!isSupabaseAdminConfigured()) {
     return NextResponse.json(
       {
         error: 'BACKEND_NOT_CONNECTED',
         message: 'Supabase authentication is not configured yet on this deployment.',
       },
-      { status: 503, headers: { 'Cache-Control': 'no-store' } }
+      { status: 503, headers: NO_STORE_HEADERS }
     );
   }
 

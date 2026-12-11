@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 import { decryptVaultPayload, loadVaultKeyRingFromEnv } from '@/lib/server/vault-crypto';
@@ -27,7 +27,7 @@ export async function POST(
   if (!z.string().uuid().safeParse(id).success) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Invalid vault item ID.' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -39,7 +39,7 @@ export async function POST(
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Provide a valid audit reason.',
       },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -53,7 +53,7 @@ export async function POST(
   if (fetchErr || !secretRow) {
     return NextResponse.json(
       { error: 'NOT_FOUND', message: 'Encrypted credential record not found.' },
-      { status: 404, headers: { 'Cache-Control': 'no-store' } }
+      { status: 404, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -105,12 +105,7 @@ export async function POST(
           auditLogId,
         },
       },
-      {
-        headers: {
-          'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-          Pragma: 'no-cache',
-        },
-      }
+      { headers: NO_STORE_HEADERS }
     );
   } catch (err) {
     return NextResponse.json(
@@ -118,7 +113,7 @@ export async function POST(
         error: 'DECRYPT_FAILED',
         message: err instanceof Error ? err.message : 'Unable to decrypt vault secret.',
       },
-      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }

@@ -1,13 +1,20 @@
 'use client';
 
 import * as React from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
 import {
+  Ban,
+  Copy,
+  Download,
   Eye,
   FileKey2,
   FileSpreadsheet,
   KeyRound,
   Lock,
+  Plus,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
   Trash2,
   Upload,
@@ -38,26 +45,41 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { Switch } from '@/components/ui/switch';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
   DataTablePanel,
+  FieldError,
   PageHeader,
   SearchInput,
   SegmentedFilter,
 } from '@/components/admin/shared';
 import {
+  useCreateInventorySyncSourceMutation,
+  useExportVaultItemsMutation,
   useImportVaultBatchMutation,
   useInventorySyncSourcesQuery,
   useProductsQuery,
   useRevealVaultSecretMutation,
   useRotateVaultKeysMutation,
+  useToggleInventorySyncSourceMutation,
   useTriggerGoogleSheetSyncMutation,
+  useUpdateVaultItemStatusMutation,
   useVaultItemsQuery,
 } from '@/lib/queries/admin-queries';
+import {
+  inventorySyncSourceFormSchema,
+  type InventorySyncSourceFormValues,
+} from '@/lib/schemas/admin';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
-import type { VaultItemStatus, VaultItemSummary, VaultSecretPayload } from '@/lib/types/admin';
+import type {
+  VaultExportPayload,
+  VaultItemStatus,
+  VaultItemSummary,
+  VaultSecretPayload,
+} from '@/lib/types/admin';
 import { VAULT_TEMPLATES, validateVaultBatchLines } from '@/lib/vault/parser';
 
 const VAULT_STATUS_OPTIONS: { label: string; value: VaultItemStatus | 'all' }[] = [
@@ -69,6 +91,7 @@ const VAULT_STATUS_OPTIONS: { label: string; value: VaultItemStatus | 'all' }[] 
 ];
 
 const VAULT_COLUMNS = [
+  { key: 'select', label: 'Select' },
   { key: 'id', label: 'Vault Item ID' },
   { key: 'product', label: 'Linked Product' },
   { key: 'source', label: 'Batch / Source' },
@@ -81,11 +104,30 @@ const VAULT_COLUMNS = [
 const SYNC_COLUMNS = [
   { key: 'label', label: 'Sync Mapping' },
   { key: 'sheet', label: 'Spreadsheet / Tab (Internal)' },
-  { key: 'category', label: 'Target Category' },
+  { key: 'product', label: 'Target Product' },
+  { key: 'enabled', label: 'Enabled' },
   { key: 'syncedAt', label: 'Last Sync' },
   { key: 'status', label: 'State' },
   { key: 'actions', label: 'Action', align: 'right' as const },
 ];
+
+const DEFAULT_SYNC_SOURCE_VALUES: InventorySyncSourceFormValues = {
+  label: '',
+  spreadsheetId: '',
+  sheetTabName: 'Inventory',
+  targetProductId: '',
+  sourceRecordIdCol: 'record_id',
+  usernameCol: 'username',
+  passwordCol: 'password',
+  statusCol: 'status',
+  orderIdCol: 'order_id',
+  buyerIdCol: 'buyer_id',
+  emailCol: 'email',
+  emailPasswordCol: 'email_password',
+  twoFactorSecretCol: 'two_factor_secret',
+  recoveryInfoCol: 'recovery_info',
+  isEnabled: true,
+};
 
 export function VaultView() {
   const [search, setSearch] = React.useState('');
@@ -105,6 +147,15 @@ export function VaultView() {
   const [revealReason, setRevealReason] = React.useState('');
   const [revealedSecret, setRevealedSecret] = React.useState<VaultSecretPayload | null>(null);
 
+  // Scoped Audit Export state (strictly ephemeral memory, max 50 items)
+  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+  const [exportOpen, setExportOpen] = React.useState(false);
+  const [exportReason, setExportReason] = React.useState('');
+  const [exportedPayload, setExportedPayload] = React.useState<VaultExportPayload | null>(null);
+
+  // Google Sheets sync source modal
+  const [syncSourceModalOpen, setSyncSourceModalOpen] = React.useState(false);
+
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const vaultQuery = useVaultItemsQuery({ search, status });
   const syncQuery = useInventorySyncSourcesQuery();
@@ -112,8 +163,17 @@ export function VaultView() {
 
   const importMutation = useImportVaultBatchMutation();
   const revealMutation = useRevealVaultSecretMutation();
+  const exportMutation = useExportVaultItemsMutation();
+  const statusMutation = useUpdateVaultItemStatusMutation();
   const rotateKeysMutation = useRotateVaultKeysMutation();
   const syncSheetMutation = useTriggerGoogleSheetSyncMutation();
+  const createSyncSourceMutation = useCreateInventorySyncSourceMutation();
+  const toggleSyncSourceMutation = useToggleInventorySyncSourceMutation();
+
+  const syncSourceForm = useForm<InventorySyncSourceFormValues>({
+    resolver: zodResolver(inventorySyncSourceFormSchema),
+    defaultValues: DEFAULT_SYNC_SOURCE_VALUES,
+  });
 
   const isConnected = vaultQuery.data?.meta.backendStatus === 'connected';
   const selectedTemplate =
@@ -138,12 +198,32 @@ export function VaultView() {
     setRevealedSecret(null);
   };
 
+  const handleCloseExport = () => {
+    setExportOpen(false);
+    setExportReason('');
+    setExportedPayload(null);
+  };
+
   React.useEffect(() => {
     return () => {
       setEphemeralRawInput('');
       setRevealedSecret(null);
+      setExportedPayload(null);
     };
   }, []);
+
+  const toggleSelectItem = (id: string) => {
+    setSelectedIds((prev) => {
+      if (prev.includes(id)) {
+        return prev.filter((item) => item !== id);
+      }
+      if (prev.length >= 50) {
+        toast.error('Maximum 50 vault items can be selected per scoped audit export.');
+        return prev;
+      }
+      return [...prev, id];
+    });
+  };
 
   const handleClearBuffer = () => {
     setEphemeralRawInput('');
@@ -172,8 +252,10 @@ export function VaultView() {
         description: `Batch code: ${res.data.batchCode}`,
       });
       handleValidatorOpenChange(false);
+    } else if (res.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: res.message });
     } else {
-      toast.info('Encrypted batch import status', { description: res.message });
+      toast.error('Encrypted batch import failed', { description: res.message });
     }
   };
 
@@ -196,6 +278,64 @@ export function VaultView() {
     }
   };
 
+  const handleExportSubmit = async () => {
+    if (selectedIds.length === 0) {
+      toast.error('Select at least one vault item to export.');
+      return;
+    }
+    if (exportReason.trim().length < 6) {
+      toast.error('Enter an audit reason (minimum 6 characters).');
+      return;
+    }
+
+    const res = await exportMutation.mutateAsync({
+      vaultItemIds: selectedIds,
+      reason: exportReason.trim(),
+    });
+
+    if (res.ok) {
+      setExportedPayload(res.data);
+      toast.success(`Decrypted ${res.data.exportedCount} item(s) (critical audit log recorded)`);
+    } else if (res.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: res.message });
+    } else {
+      toast.error('Scoped export failed', { description: res.message });
+    }
+  };
+
+  const handleDownloadExport = () => {
+    if (!exportedPayload) return;
+    const blob = new Blob([exportedPayload.content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `social-vault-audit-export-${exportedPayload.auditLogId.slice(0, 8)}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleToggleQuarantine = async (item: VaultItemSummary) => {
+    const nextStatus = item.status === 'quarantined' ? 'available' : 'quarantined';
+    const res = await statusMutation.mutateAsync({
+      vaultItemId: item.id,
+      status: nextStatus,
+    });
+
+    if (res.ok) {
+      toast.success(
+        nextStatus === 'quarantined'
+          ? 'Vault item quarantined'
+          : 'Vault item restored to available stock'
+      );
+    } else if (res.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: res.message });
+    } else {
+      toast.error('Status update failed', { description: res.message });
+    }
+  };
+
   const handleRotateKeys = async () => {
     const res = await rotateKeysMutation.mutateAsync();
     if (res.ok) {
@@ -205,8 +345,10 @@ export function VaultView() {
           description: `${res.data.remainingOldVersionCount} old-version secret(s) remaining.`,
         }
       );
+    } else if (res.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: res.message });
     } else {
-      toast.info('Key rotation status', { description: res.message });
+      toast.error('Key rotation failed', { description: res.message });
     }
   };
 
@@ -221,6 +363,30 @@ export function VaultView() {
     }
   };
 
+  const handleCreateSyncSource = async (values: InventorySyncSourceFormValues) => {
+    const res = await createSyncSourceMutation.mutateAsync(values);
+    if (res.ok) {
+      toast.success('Google Sheets sync source created');
+      syncSourceForm.reset(DEFAULT_SYNC_SOURCE_VALUES);
+      setSyncSourceModalOpen(false);
+    } else if (res.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: res.message });
+    } else {
+      toast.error('Failed to create sync source', { description: res.message });
+    }
+  };
+
+  const handleToggleSyncSource = async (id: string, isEnabled: boolean) => {
+    const res = await toggleSyncSourceMutation.mutateAsync({ syncSourceId: id, isEnabled });
+    if (res.ok) {
+      toast.success(isEnabled ? 'Sync source enabled' : 'Sync source paused');
+    } else if (res.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: res.message });
+    } else {
+      toast.error('Failed to update sync source', { description: res.message });
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -228,6 +394,22 @@ export function VaultView() {
         description="High-sensitivity inventory management for social accounts, paired emails, recovery data, and 2FA secrets. Protected reveal and export require server-side authorization."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {isConnected && selectedIds.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9"
+                onClick={() => {
+                  setExportReason('');
+                  setExportedPayload(null);
+                  setExportOpen(true);
+                }}
+              >
+                <Download className="h-4 w-4" />
+                <span>Audit Export ({selectedIds.length})</span>
+              </Button>
+            )}
             {isConnected && (
               <Button
                 type="button"
@@ -321,56 +503,109 @@ export function VaultView() {
               </Button>
             }
           >
-            {vaultQuery.data?.items.map((item) => (
-              <TableRow key={item.id}>
-                <TableCell className="font-mono text-xs text-muted-foreground">
-                  {item.id.slice(0, 8)}
-                </TableCell>
-                <TableCell className="text-sm font-medium text-foreground">
-                  {item.productTitle}
-                </TableCell>
-                <TableCell className="text-xs text-muted-foreground">
-                  <span className="font-mono text-foreground">{item.batchCode}</span> ·{' '}
-                  {item.sourceType === 'google_sheets' ? 'Google Sheets' : 'Manual Batch'}
-                </TableCell>
-                <TableCell className="font-mono text-xs text-foreground">
-                  {item.maskedIdentifier}
-                </TableCell>
-                <TableCell className="text-xs text-muted-foreground">
-                  {item.hasPrivateDeliveryFile ? 'Delivered XLSX' : '—'}
-                </TableCell>
-                <TableCell className="text-xs font-medium capitalize text-foreground">
-                  {item.status}
-                </TableCell>
-                <TableCell className="text-right">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 text-xs"
-                    onClick={() => {
-                      setRevealTarget(item);
-                      setRevealReason('');
-                      setRevealedSecret(null);
-                    }}
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    <span>Audit Reveal</span>
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
+            {vaultQuery.data?.items.map((item) => {
+              const isSelected = selectedIds.includes(item.id);
+              const canToggleQuarantine =
+                item.status === 'available' || item.status === 'quarantined';
+              return (
+                <TableRow key={item.id}>
+                  <TableCell>
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelectItem(item.id)}
+                      aria-label={`Select vault item ${item.id.slice(0, 8)} for scoped export`}
+                      className="h-4 w-4 cursor-pointer rounded border-border accent-primary"
+                    />
+                  </TableCell>
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    {item.id.slice(0, 8)}
+                  </TableCell>
+                  <TableCell className="text-sm font-medium text-foreground">
+                    {item.productTitle}
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    <span className="font-mono text-foreground">{item.batchCode}</span> ·{' '}
+                    {item.sourceType === 'google_sheets' ? 'Google Sheets' : 'Manual Batch'}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs text-foreground">
+                    {item.maskedIdentifier}
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {item.hasPrivateDeliveryFile ? 'Delivered XLSX' : '—'}
+                  </TableCell>
+                  <TableCell className="text-xs font-medium capitalize text-foreground">
+                    {item.status}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {canToggleQuarantine && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          disabled={statusMutation.isPending}
+                          onClick={() => handleToggleQuarantine(item)}
+                        >
+                          {item.status === 'quarantined' ? (
+                            <>
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              <span>Restore</span>
+                            </>
+                          ) : (
+                            <>
+                              <Ban className="h-3.5 w-3.5" />
+                              <span>Quarantine</span>
+                            </>
+                          )}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => {
+                          setRevealTarget(item);
+                          setRevealReason('');
+                          setRevealedSecret(null);
+                        }}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>Audit Reveal</span>
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </DataTablePanel>
         </TabsContent>
 
         <TabsContent value="sources" className="space-y-4">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="rounded-xl border border-border bg-card p-5 space-y-2">
-              <div className="flex items-center gap-2">
-                <FileSpreadsheet className="h-4 w-4 text-primary" />
-                <h3 className="text-sm font-semibold text-foreground">
-                  Two-Way Google Sheets Sync (Internal Only)
-                </h3>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <FileSpreadsheet className="h-4 w-4 text-primary" />
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Two-Way Google Sheets Sync (Internal Only)
+                  </h3>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs"
+                  onClick={() => {
+                    syncSourceForm.reset(DEFAULT_SYNC_SOURCE_VALUES);
+                    setSyncSourceModalOpen(true);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Sync Source</span>
+                </Button>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Imports rows with mandatory stable source record IDs and HMAC fingerprints into
@@ -399,15 +634,47 @@ export function VaultView() {
             isEmpty={!syncQuery.data || syncQuery.data.items.length === 0}
             emptyIcon={FileSpreadsheet}
             emptyTitle="No Google Sheets inventory sources configured"
-            emptyDescription="Once server-side Google Sheets integration is connected, mapped tabs and sync runs will appear here for Owner review."
+            emptyDescription="Register a mapped Google Spreadsheet and tab with stable record_id headers to import inventory into the encrypted Credential Vault."
+            emptyAction={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  syncSourceForm.reset(DEFAULT_SYNC_SOURCE_VALUES);
+                  setSyncSourceModalOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                <span>Add Sync Source</span>
+              </Button>
+            }
           >
             {syncQuery.data?.items.map((src) => (
               <TableRow key={src.id}>
-                <TableCell className="text-sm font-medium text-foreground">{src.label}</TableCell>
+                <TableCell>
+                  <div className="text-sm font-medium text-foreground">{src.label}</div>
+                  {src.lastError && (
+                    <div className="mt-0.5 text-[11px] text-destructive max-w-xs truncate">
+                      {src.lastError}
+                    </div>
+                  )}
+                </TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground">
                   {src.spreadsheetRef.slice(0, 12)}… / {src.sheetTabName}
                 </TableCell>
-                <TableCell className="text-xs text-foreground">{src.targetCategoryName}</TableCell>
+                <TableCell className="text-xs text-foreground">
+                  <div>{src.targetProductTitle}</div>
+                  <div className="text-[11px] text-muted-foreground">{src.targetCategoryName}</div>
+                </TableCell>
+                <TableCell>
+                  <Switch
+                    checked={src.isEnabled}
+                    disabled={toggleSyncSourceMutation.isPending}
+                    aria-label={`Enable or pause sync source ${src.label}`}
+                    onCheckedChange={(checked) => handleToggleSyncSource(src.id, checked)}
+                  />
+                </TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground">
                   {src.lastSyncedAt ? new Date(src.lastSyncedAt).toLocaleString() : 'Never'}
                 </TableCell>
@@ -420,7 +687,7 @@ export function VaultView() {
                     variant="outline"
                     size="sm"
                     className="h-7 text-xs"
-                    disabled={syncSheetMutation.isPending}
+                    disabled={syncSheetMutation.isPending || !src.isEnabled}
                     onClick={() => handleTriggerSheetSync(src.id)}
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
@@ -639,9 +906,7 @@ export function VaultView() {
           {!revealedSecret ? (
             <div className="space-y-4">
               <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs space-y-1">
-                <p className="font-mono text-foreground">
-                  Vault ID: {revealTarget?.id}
-                </p>
+                <p className="font-mono text-foreground">Vault ID: {revealTarget?.id}</p>
                 <p className="text-muted-foreground">
                   Product: {revealTarget?.productTitle} · Masked: {revealTarget?.maskedIdentifier}
                 </p>
@@ -716,6 +981,310 @@ export function VaultView() {
               </DialogFooter>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Scoped Audit Export Dialog (Max 50 items) */}
+      <Dialog open={exportOpen} onOpenChange={(open) => !open && handleCloseExport()}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Scoped Audit Credential Export</DialogTitle>
+            <DialogDescription>
+              Exports {selectedIds.length} selected item(s) (limit 50). A CRITICAL audit event is
+              logged before decryption and plaintext is wiped when this dialog closes.
+            </DialogDescription>
+          </DialogHeader>
+
+          {!exportedPayload ? (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="export-reason">Mandatory Audit Reason (min 6 chars)</Label>
+                <Textarea
+                  id="export-reason"
+                  rows={3}
+                  value={exportReason}
+                  onChange={(e) => setExportReason(e.target.value)}
+                  placeholder="e.g., Auditing batch quality following buyer ticket escalation..."
+                />
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={handleCloseExport}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={exportMutation.isPending || exportReason.trim().length < 6}
+                  onClick={handleExportSubmit}
+                >
+                  <Download className="h-4 w-4" />
+                  <span>{exportMutation.isPending ? 'Decrypting…' : 'Log & Export'}</span>
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <Textarea
+                readOnly
+                rows={7}
+                value={exportedPayload.content}
+                className="font-mono text-xs"
+              />
+              <p className="font-mono text-[11px] text-muted-foreground">
+                Audit Log ID: {exportedPayload.auditLogId} · {exportedPayload.exportedCount} item(s)
+              </p>
+              <DialogFooter className="gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(exportedPayload.content);
+                      toast.success('Copied export to clipboard');
+                    } catch {
+                      toast.error('Unable to copy to clipboard');
+                    }
+                  }}
+                >
+                  <Copy className="h-4 w-4" />
+                  <span>Copy</span>
+                </Button>
+                <Button type="button" variant="outline" onClick={handleDownloadExport}>
+                  <Download className="h-4 w-4" />
+                  <span>Download .txt</span>
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setSelectedIds([]);
+                    handleCloseExport();
+                  }}
+                >
+                  Close & Wipe
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Register Google Sheets Sync Source Dialog */}
+      <Dialog open={syncSourceModalOpen} onOpenChange={setSyncSourceModalOpen}>
+        <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Register Google Sheets Sync Source</DialogTitle>
+            <DialogDescription>
+              Map an internal Google Sheet tab to a catalog product. Share the spreadsheet with your
+              Google Service Account email before triggering a sync.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            onSubmit={syncSourceForm.handleSubmit(handleCreateSyncSource)}
+            className="space-y-4"
+            noValidate
+          >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="sync-label">Source Label</Label>
+                <Input
+                  id="sync-label"
+                  placeholder="e.g., FB Aged Sheet — Tier A"
+                  {...syncSourceForm.register('label')}
+                />
+                <FieldError message={syncSourceForm.formState.errors.label?.message} />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Target Product</Label>
+                <Select
+                  value={syncSourceForm.watch('targetProductId')}
+                  onValueChange={(value) =>
+                    syncSourceForm.setValue('targetProductId', value, { shouldValidate: true })
+                  }
+                >
+                  <SelectTrigger aria-label="Target Product">
+                    <SelectValue placeholder="Select product..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(productsQuery.data?.items ?? []).map((prod) => (
+                      <SelectItem key={prod.id} value={prod.id}>
+                        {prod.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldError message={syncSourceForm.formState.errors.targetProductId?.message} />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="sync-spreadsheet-id">Google Spreadsheet ID</Label>
+                <Input
+                  id="sync-spreadsheet-id"
+                  placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"
+                  className="font-mono text-xs"
+                  {...syncSourceForm.register('spreadsheetId')}
+                />
+                <FieldError message={syncSourceForm.formState.errors.spreadsheetId?.message} />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="sync-tab-name">Sheet Tab Name</Label>
+                <Input
+                  id="sync-tab-name"
+                  placeholder="Inventory"
+                  {...syncSourceForm.register('sheetTabName')}
+                />
+                <FieldError message={syncSourceForm.formState.errors.sheetTabName?.message} />
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3.5">
+              <p className="text-xs font-semibold text-foreground">
+                Required Column Headers (Row 1)
+              </p>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <Label htmlFor="col-record-id" className="text-[11px]">
+                    Record ID
+                  </Label>
+                  <Input
+                    id="col-record-id"
+                    className="h-8 font-mono text-xs"
+                    {...syncSourceForm.register('sourceRecordIdCol')}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="col-username" className="text-[11px]">
+                    Username / UID
+                  </Label>
+                  <Input
+                    id="col-username"
+                    className="h-8 font-mono text-xs"
+                    {...syncSourceForm.register('usernameCol')}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="col-password" className="text-[11px]">
+                    Password
+                  </Label>
+                  <Input
+                    id="col-password"
+                    className="h-8 font-mono text-xs"
+                    {...syncSourceForm.register('passwordCol')}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="col-status" className="text-[11px]">
+                    Status
+                  </Label>
+                  <Input
+                    id="col-status"
+                    className="h-8 font-mono text-xs"
+                    {...syncSourceForm.register('statusCol')}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="col-order-id" className="text-[11px]">
+                    Order ID (Write-back)
+                  </Label>
+                  <Input
+                    id="col-order-id"
+                    className="h-8 font-mono text-xs"
+                    {...syncSourceForm.register('orderIdCol')}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="col-buyer-id" className="text-[11px]">
+                    Buyer ID (Write-back)
+                  </Label>
+                  <Input
+                    id="col-buyer-id"
+                    className="h-8 font-mono text-xs"
+                    {...syncSourceForm.register('buyerIdCol')}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-border p-3.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                Optional Credential Headers
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="col-email" className="text-[11px]">
+                    Email
+                  </Label>
+                  <Input
+                    id="col-email"
+                    className="h-8 font-mono text-xs"
+                    {...syncSourceForm.register('emailCol')}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="col-email-pass" className="text-[11px]">
+                    Email Password
+                  </Label>
+                  <Input
+                    id="col-email-pass"
+                    className="h-8 font-mono text-xs"
+                    {...syncSourceForm.register('emailPasswordCol')}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="col-2fa" className="text-[11px]">
+                    2FA Secret
+                  </Label>
+                  <Input
+                    id="col-2fa"
+                    className="h-8 font-mono text-xs"
+                    {...syncSourceForm.register('twoFactorSecretCol')}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="col-recovery" className="text-[11px]">
+                    Recovery Info
+                  </Label>
+                  <Input
+                    id="col-recovery"
+                    className="h-8 font-mono text-xs"
+                    {...syncSourceForm.register('recoveryInfoCol')}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between rounded-lg border border-border px-3.5 py-2.5">
+              <div>
+                <Label htmlFor="sync-enabled" className="text-xs font-medium">
+                  Enable Sync Source Immediately
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Allow manual imports and two-way write-backs for this sheet tab.
+                </p>
+              </div>
+              <Switch
+                id="sync-enabled"
+                checked={syncSourceForm.watch('isEnabled')}
+                onCheckedChange={(checked) => syncSourceForm.setValue('isEnabled', checked)}
+              />
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSyncSourceModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createSyncSourceMutation.isPending}>
+                {createSyncSourceMutation.isPending ? 'Saving…' : 'Save Sync Source'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

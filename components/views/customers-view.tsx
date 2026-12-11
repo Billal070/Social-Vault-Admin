@@ -112,7 +112,10 @@ export function CustomersView() {
                   handleStandingChange(customer.id, val as CustomerStanding)
                 }
               >
-                <SelectTrigger className="h-7 w-28 text-xs">
+                <SelectTrigger
+                  className="h-7 w-28 text-xs"
+                  aria-label={`Change account standing for ${customer.email}`}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

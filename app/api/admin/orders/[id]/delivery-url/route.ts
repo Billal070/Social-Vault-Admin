@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 
@@ -15,14 +15,14 @@ export async function POST(
   if (!z.string().uuid().safeParse(id).success) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Invalid order ID.' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
   const service = createSupabaseServiceClient();
   const { data: fileRow, error: fileErr } = await service
     .from('private_delivery_files')
-    .select('id, storage_bucket, storage_path, file_name, delivery_version, revoked_at')
+    .select('id, storage_bucket, storage_path, file_name, delivery_version, revoked_at, expires_at')
     .eq('order_id', id)
     .is('revoked_at', null)
     .order('delivery_version', { ascending: false })
@@ -32,9 +32,12 @@ export async function POST(
   if (fileErr || !fileRow) {
     return NextResponse.json(
       { error: 'NOT_FOUND', message: 'No active private delivery file exists for this order.' },
-      { status: 404, headers: { 'Cache-Control': 'no-store' } }
+      { status: 404, headers: NO_STORE_HEADERS }
     );
   }
+
+  const isExpired =
+    Boolean(fileRow.expires_at) && new Date(String(fileRow.expires_at)).getTime() <= Date.now();
 
   await writeAuditLog({
     actorUserId: auth.owner.userId,
@@ -46,6 +49,7 @@ export async function POST(
     metadata: {
       deliveryFileId: fileRow.id,
       deliveryVersion: fileRow.delivery_version,
+      isExpired,
     },
   });
 
@@ -58,7 +62,7 @@ export async function POST(
   if (signErr || !signed?.signedUrl) {
     return NextResponse.json(
       { error: 'STORAGE_ERROR', message: signErr?.message ?? 'Failed to sign delivery URL.' },
-      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -71,10 +75,6 @@ export async function POST(
         expiresInSeconds: 120,
       },
     },
-    {
-      headers: {
-        'Cache-Control': 'no-store, max-age=0',
-      },
-    }
+    { headers: NO_STORE_HEADERS }
   );
 }

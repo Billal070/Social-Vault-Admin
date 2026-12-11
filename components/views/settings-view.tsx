@@ -114,8 +114,12 @@ export function SettingsView() {
     const result = await saveMutation.mutateAsync(values);
     if (result.ok) {
       toast.success('Platform settings saved to Supabase');
+    } else if (result.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Backend not connected', {
+        description: result.message,
+      });
     } else {
-      toast.info('Settings schema validated', {
+      toast.error('Failed to save platform settings', {
         description: result.message,
       });
     }
@@ -136,7 +140,7 @@ export function SettingsView() {
             onClick={form.handleSubmit(onSubmit)}
           >
             <Save className="h-4 w-4" />
-            <span>{isConnected ? 'Save Settings' : 'Validate Settings'}</span>
+            <span>{saveMutation.isPending ? 'Saving…' : 'Save Settings'}</span>
           </Button>
         }
       />
@@ -146,7 +150,7 @@ export function SettingsView() {
         text={
           isConnected
             ? 'Connected to Supabase platform_settings table. Changes are audit-logged on save.'
-            : 'Loaded default development configuration (unconfigured). Changes validate locally without writing to a database yet.'
+            : 'Supabase environment variables are not configured in this preview. Set server credentials to read and persist platform_settings.'
         }
       />
 
@@ -318,10 +322,11 @@ export function SettingsView() {
               <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
                 <div className="pr-4">
                   <Label htmlFor="set-sheets-sync" className="text-xs font-medium">
-                    Google Sheets Inventory Sync (Planned Backend Feature)
+                    Google Sheets Inventory Sync
                   </Label>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Prepare server-side ingestion from private Owner spreadsheets into encrypted Supabase vault rows.
+                    Enable server-side ingestion from private Owner spreadsheets into encrypted
+                    Supabase vault items via Vault &rarr; Sync Sources.
                   </p>
                 </div>
                 <Switch
@@ -404,16 +409,22 @@ export function SettingsView() {
             </div>
           </TabsContent>
 
-          {/* Backend Readiness Tab */}
+          {/* Backend Status Tab */}
           <TabsContent value="readiness">
             <div className="rounded-xl border border-border bg-card overflow-hidden max-w-3xl">
-              <div className="border-b border-border px-5 py-4">
-                <h2 className="text-sm font-semibold text-foreground">
-                  Supabase PostgreSQL Integration Checklist
-                </h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  No SQL migrations or backend routes are created yet. These five server bindings attach cleanly behind AdminDataRepository in the backend phase.
-                </p>
+              <div className="border-b border-border px-5 py-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Supabase PostgreSQL Backend Architecture
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Migrations 001–007, Owner-only API routes, AES-256-GCM vault encryption, and
+                    private Storage delivery signing are wired server-side.
+                  </p>
+                </div>
+                <span className="font-mono text-xs text-muted-foreground whitespace-nowrap shrink-0">
+                  {isConnected ? 'Runtime: Connected' : 'Runtime: Env Required'}
+                </span>
               </div>
               <div className="divide-y divide-border">
                 {READINESS_CHECKS.map((check) => (

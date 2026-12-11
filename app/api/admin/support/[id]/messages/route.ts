@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
+import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 
 const replySchema = z.object({
@@ -19,19 +20,24 @@ export async function GET(
   if (!z.string().uuid().safeParse(id).success) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Invalid ticket ID.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
   const service = createSupabaseServiceClient();
   const { data, error } = await service
     .from('ticket_messages')
-    .select('id, sender_role, body, created_at, profiles!ticket_messages_sender_user_id_fkey(email, display_name)')
+    .select(
+      'id, sender_role, body, created_at, profiles!ticket_messages_sender_user_id_fkey(email, display_name)'
+    )
     .eq('ticket_id', id)
     .order('created_at', { ascending: true });
 
   if (error) {
-    return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   const items = (data ?? []).map((row) => {
@@ -46,7 +52,7 @@ export async function GET(
     };
   });
 
-  return NextResponse.json({ items });
+  return NextResponse.json({ items }, { headers: NO_STORE_HEADERS });
 }
 
 export async function POST(
@@ -60,7 +66,7 @@ export async function POST(
   if (!z.string().uuid().safeParse(id).success) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Invalid ticket ID.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -72,11 +78,30 @@ export async function POST(
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Invalid message payload.',
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
   const service = createSupabaseServiceClient();
+  const { data: ticket, error: ticketErr } = await service
+    .from('support_tickets')
+    .select('id, status')
+    .eq('id', id)
+    .maybeSingle();
+
+  if (ticketErr) {
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: ticketErr.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
+  if (!ticket) {
+    return NextResponse.json(
+      { error: 'NOT_FOUND', message: 'Support ticket not found.' },
+      { status: 404, headers: NO_STORE_HEADERS }
+    );
+  }
+
   const { data: msg, error: msgErr } = await service
     .from('ticket_messages')
     .insert({
@@ -91,15 +116,39 @@ export async function POST(
   if (msgErr || !msg) {
     return NextResponse.json(
       { error: 'DB_ERROR', message: msgErr?.message ?? 'Failed to send reply.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
   const nextStatus = parsed.data.nextStatus ?? 'awaiting_buyer';
-  await service
+  const { error: statusErr } = await service
     .from('support_tickets')
     .update({ status: nextStatus })
     .eq('id', id);
 
-  return NextResponse.json({ ok: true, data: msg }, { status: 201 });
+  if (statusErr) {
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: statusErr.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  await writeAuditLog({
+    actorUserId: auth.owner.userId,
+    category: 'orders',
+    action: 'support.owner_replied',
+    targetEntity: `support_ticket:${id}`,
+    sensitivity: 'standard',
+    ipAddress: extractRequestIp(req),
+    metadata: {
+      previousStatus: ticket.status,
+      nextStatus,
+      messageId: msg.id,
+    },
+  });
+
+  return NextResponse.json(
+    { ok: true, data: msg },
+    { status: 201, headers: NO_STORE_HEADERS }
+  );
 }

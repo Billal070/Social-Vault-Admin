@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { platformSettingsSchema } from '@/lib/schemas/admin';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 
@@ -38,13 +38,13 @@ export async function GET(req: NextRequest) {
   if (error || !data) {
     return NextResponse.json(
       { error: 'NOT_FOUND', message: error?.message ?? 'Platform settings row missing.' },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 
   return NextResponse.json(
     { settings: mapSettingsRow(data), backendStatus: 'connected' },
-    { headers: { 'Cache-Control': 'no-store' } }
+    { headers: NO_STORE_HEADERS }
   );
 }
 
@@ -60,7 +60,7 @@ export async function PUT(req: NextRequest) {
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Invalid settings values.',
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -71,7 +71,7 @@ export async function PUT(req: NextRequest) {
         error: 'VALIDATION_ERROR',
         message: 'Maximum crypto deposit USD must be greater than or equal to minimum deposit.',
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -102,7 +102,7 @@ export async function PUT(req: NextRequest) {
   if (error || !data) {
     return NextResponse.json(
       { error: 'DB_ERROR', message: error?.message ?? 'Failed to save platform settings.' },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -121,6 +121,6 @@ export async function PUT(req: NextRequest) {
 
   return NextResponse.json(
     { ok: true, data: mapSettingsRow(data) },
-    { headers: { 'Cache-Control': 'no-store' } }
+    { headers: NO_STORE_HEADERS }
   );
 }

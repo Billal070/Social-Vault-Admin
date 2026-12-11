@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 import { decryptVaultPayload, loadVaultKeyRingFromEnv } from '@/lib/server/vault-crypto';
@@ -29,7 +29,20 @@ export async function POST(req: NextRequest) {
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Invalid export request.',
       },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  let keyRing;
+  try {
+    keyRing = loadVaultKeyRingFromEnv();
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error: 'ENCRYPTION_NOT_CONFIGURED',
+        message: err instanceof Error ? err.message : 'Vault encryption key ring not configured.',
+      },
+      { status: 503, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -42,7 +55,7 @@ export async function POST(req: NextRequest) {
   if (error || !secretRows || secretRows.length === 0) {
     return NextResponse.json(
       { error: 'NOT_FOUND', message: 'No matching encrypted records found.' },
-      { status: 404, headers: { 'Cache-Control': 'no-store' } }
+      { status: 404, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -61,42 +74,46 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  const keyRing = loadVaultKeyRingFromEnv();
-  const lines = secretRows.map((row) => {
-    const dec = decryptVaultPayload(
-      row.vault_item_id as string,
-      {
-        ciphertext: row.ciphertext as string,
-        iv: row.iv as string,
-        authTag: row.auth_tag as string,
-        keyVersion: Number(row.key_version),
-      },
-      keyRing
-    );
-    return [
-      dec.username,
-      dec.password,
-      dec.twoFactorSecret ?? '',
-      dec.email ?? '',
-      dec.emailPassword ?? '',
-      dec.recoveryInfo ?? '',
-    ].join('|');
-  });
+  try {
+    const lines = secretRows.map((row) => {
+      const dec = decryptVaultPayload(
+        row.vault_item_id as string,
+        {
+          ciphertext: row.ciphertext as string,
+          iv: row.iv as string,
+          authTag: row.auth_tag as string,
+          keyVersion: Number(row.key_version),
+        },
+        keyRing
+      );
+      return [
+        dec.username,
+        dec.password,
+        dec.twoFactorSecret ?? '',
+        dec.email ?? '',
+        dec.emailPassword ?? '',
+        dec.recoveryInfo ?? '',
+      ].join('|');
+    });
 
-  return NextResponse.json(
-    {
-      ok: true,
-      data: {
-        auditLogId,
-        exportedCount: lines.length,
-        content: lines.join('\n'),
+    return NextResponse.json(
+      {
+        ok: true,
+        data: {
+          auditLogId,
+          exportedCount: lines.length,
+          content: lines.join('\n'),
+        },
       },
-    },
-    {
-      headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-        Pragma: 'no-cache',
+      { headers: NO_STORE_HEADERS }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error: 'DECRYPT_FAILED',
+        message: err instanceof Error ? err.message : 'Unable to decrypt one or more vault secrets.',
       },
-    }
-  );
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
 }

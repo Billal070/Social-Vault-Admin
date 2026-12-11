@@ -123,8 +123,12 @@ export function WalletsView() {
       toast.success('USD wallet adjustment applied');
       form.reset();
       setAdjustmentOpen(false);
+    } else if (result.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Backend not connected', {
+        description: result.message,
+      });
     } else {
-      toast.info('Wallet adjustment validated', {
+      toast.error('Wallet adjustment failed', {
         description: result.message,
       });
     }
@@ -158,28 +162,26 @@ export function WalletsView() {
     }
   };
 
-  const pendingItems = (depositsQuery.data?.items ?? []).filter(
-    (d) => d.status === 'pending_review' || d.status === 'flagged'
-  );
-  const approvedItems = (depositsQuery.data?.items ?? []).filter((d) => d.status === 'approved');
-  const pendingVolumeCents = pendingItems.reduce((sum, d) => sum + d.expectedUsdCents, 0);
-  const approvedVolumeCents = approvedItems.reduce((sum, d) => sum + d.expectedUsdCents, 0);
+  const summary = depositsQuery.data?.summary ?? null;
 
   const metrics = [
     {
       label: 'Pending Crypto Approvals',
-      value: isConnected ? String(pendingItems.length) : '—',
+      value: isConnected && summary ? String(summary.pendingCount) : '—',
       context: 'Awaiting manual tx hash review',
     },
     {
       label: 'Pending Volume (USD)',
-      value: isConnected ? formatUsdCents(pendingVolumeCents) : '—',
+      value: isConnected && summary ? formatUsdCents(summary.pendingVolumeUsdCents) : '—',
       context: 'Uncredited crypto deposits',
     },
     {
       label: 'Approved Crypto Deposits (USD)',
-      value: isConnected ? formatUsdCents(approvedVolumeCents) : '—',
-      context: 'Verified on-chain credits (filtered view)',
+      value: isConnected && summary ? formatUsdCents(summary.approvedVolumeUsdCents) : '—',
+      context:
+        isConnected && summary
+          ? `${summary.approvedCount} verified on-chain credit${summary.approvedCount === 1 ? '' : 's'}`
+          : 'Verified on-chain credits (all time)',
     },
     {
       label: 'Ledger Entries Loaded',
@@ -268,7 +270,11 @@ export function WalletsView() {
                   {truncateHash(dep.destinationAddress)}
                 </TableCell>
                 <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
-                  {formatUsdCents(dep.expectedUsdCents)}
+                  {formatUsdCents(
+                    dep.status === 'approved' && dep.approvedUsdCents != null
+                      ? dep.approvedUsdCents
+                      : dep.expectedUsdCents
+                  )}
                 </TableCell>
                 <TableCell className="text-xs font-medium capitalize text-foreground">
                   {dep.status.replace('_', ' ')}
@@ -501,7 +507,7 @@ export function WalletsView() {
                 Cancel
               </Button>
               <Button type="submit" disabled={adjustmentMutation.isPending}>
-                {isConnected ? 'Apply Adjustment' : 'Validate Adjustment'}
+                {adjustmentMutation.isPending ? 'Applying…' : 'Apply Adjustment'}
               </Button>
             </DialogFooter>
           </form>

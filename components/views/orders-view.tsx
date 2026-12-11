@@ -62,8 +62,10 @@ export function OrdersView() {
           description: res.data.message,
         }
       );
+    } else if (res.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Backend not connected', { description: res.message });
     } else {
-      toast.info('Fulfillment sweep status', { description: res.message });
+      toast.error('Fulfillment sweep failed', { description: res.message });
     }
   };
 
@@ -154,7 +156,8 @@ export function OrdersView() {
             </TableCell>
             <TableCell className="text-right">
               <div className="inline-flex items-center gap-1.5">
-                {order.fulfillmentStatus === 'pending' && (
+                {(order.fulfillmentStatus === 'pending' ||
+                  (order.fulfillmentStatus === 'replaced' && !order.hasPrivateDeliveryFile)) && (
                   <Button
                     type="button"
                     variant="outline"

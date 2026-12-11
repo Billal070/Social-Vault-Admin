@@ -2,12 +2,20 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isSupabaseAdminConfigured } from '@/lib/supabase/config';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
+import { isOriginAllowed, NO_STORE_HEADERS } from '@/lib/server/auth';
 
 export async function POST(req: NextRequest) {
+  if (!isOriginAllowed(req)) {
+    return NextResponse.json(
+      { error: 'FORBIDDEN_ORIGIN', message: 'Cross-origin logout request rejected.' },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
   if (!isSupabaseAdminConfigured()) {
     return NextResponse.json(
       { ok: true, configured: false },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: NO_STORE_HEADERS }
     );
   }
 

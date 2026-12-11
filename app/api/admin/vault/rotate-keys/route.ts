@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 import { loadVaultKeyRingFromEnv, rotateVaultSecret } from '@/lib/server/vault-crypto';
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
         error: 'ENCRYPTION_NOT_CONFIGURED',
         message: err instanceof Error ? err.message : 'Vault encryption key ring invalid.',
       },
-      { status: 503 }
+      { status: 503, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -33,34 +33,44 @@ export async function POST(req: NextRequest) {
     .limit(100);
 
   if (queryErr) {
-    return NextResponse.json({ error: 'DB_ERROR', message: queryErr.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: queryErr.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   let rotatedCount = 0;
+  let failedCount = 0;
   for (const row of candidates ?? []) {
-    const rotated = rotateVaultSecret(
-      row.vault_item_id as string,
-      {
-        ciphertext: row.ciphertext as string,
-        iv: row.iv as string,
-        authTag: row.auth_tag as string,
-        keyVersion: Number(row.key_version),
-      },
-      keyRing
-    );
+    try {
+      const rotated = rotateVaultSecret(
+        row.vault_item_id as string,
+        {
+          ciphertext: row.ciphertext as string,
+          iv: row.iv as string,
+          authTag: row.auth_tag as string,
+          keyVersion: Number(row.key_version),
+        },
+        keyRing
+      );
 
-    const { error: updErr } = await service
-      .from('vault_item_secrets')
-      .update({
-        ciphertext: rotated.ciphertext,
-        iv: rotated.iv,
-        auth_tag: rotated.authTag,
-        key_version: rotated.keyVersion,
-      })
-      .eq('vault_item_id', row.vault_item_id);
+      const { error: updErr } = await service
+        .from('vault_item_secrets')
+        .update({
+          ciphertext: rotated.ciphertext,
+          iv: rotated.iv,
+          auth_tag: rotated.authTag,
+          key_version: rotated.keyVersion,
+        })
+        .eq('vault_item_id', row.vault_item_id);
 
-    if (!updErr) {
-      rotatedCount += 1;
+      if (updErr) {
+        failedCount += 1;
+      } else {
+        rotatedCount += 1;
+      }
+    } catch {
+      failedCount += 1;
     }
   }
 
@@ -79,6 +89,7 @@ export async function POST(req: NextRequest) {
     metadata: {
       activeKeyVersion: keyRing.activeKeyVersion,
       rotatedCount,
+      failedCount,
       remainingOldVersionCount: remainingOldVersionCount ?? 0,
     },
   });
@@ -89,9 +100,10 @@ export async function POST(req: NextRequest) {
       data: {
         activeKeyVersion: keyRing.activeKeyVersion,
         rotatedCount,
+        failedCount,
         remainingOldVersionCount: remainingOldVersionCount ?? 0,
       },
     },
-    { headers: { 'Cache-Control': 'no-store' } }
+    { headers: NO_STORE_HEADERS }
   );
 }

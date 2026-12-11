@@ -15,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { isSupabasePublicConfigured } from '@/lib/supabase/config';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 
 export function PageHeader({
@@ -28,6 +29,7 @@ export function PageHeader({
   actions?: React.ReactNode;
   showSkeletonToggle?: boolean;
 }) {
+  const configured = isSupabasePublicConfigured();
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const togglePreviewSkeletons = useWorkspaceStore((state) => state.togglePreviewSkeletons);
 
@@ -40,7 +42,7 @@ export function PageHeader({
         <p className="text-sm text-muted-foreground max-w-2xl">{description}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2 shrink-0">
-        {showSkeletonToggle && (
+        {showSkeletonToggle && !configured && (
           <Button
             type="button"
             variant={previewSkeletons ? 'secondary' : 'ghost'}

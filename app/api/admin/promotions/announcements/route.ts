@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { announcementFormSchema } from '@/lib/schemas/admin';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 
@@ -15,7 +15,10 @@ export async function GET(req: NextRequest) {
     .order('updated_at', { ascending: false });
 
   if (error) {
-    return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   const items = (data ?? []).map((row) => ({
@@ -27,11 +30,14 @@ export async function GET(req: NextRequest) {
     updatedAt: row.updated_at as string,
   }));
 
-  return NextResponse.json({
-    items,
-    totalCount: items.length,
-    meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
-  });
+  return NextResponse.json(
+    {
+      items,
+      totalCount: items.length,
+      meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -46,7 +52,7 @@ export async function POST(req: NextRequest) {
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Invalid announcement values.',
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -67,7 +73,7 @@ export async function POST(req: NextRequest) {
   if (error || !data) {
     return NextResponse.json(
       { error: 'DB_ERROR', message: error?.message ?? 'Failed to publish announcement.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -93,6 +99,6 @@ export async function POST(req: NextRequest) {
         updatedAt: data.updated_at,
       },
     },
-    { status: 201 }
+    { status: 201, headers: NO_STORE_HEADERS }
   );
 }

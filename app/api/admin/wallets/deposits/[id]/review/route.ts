@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { parseUsdToCents } from '@/lib/format/currency';
 
@@ -21,7 +21,7 @@ export async function POST(
   if (!z.string().uuid().safeParse(id).success) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Invalid deposit request ID.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -33,7 +33,7 @@ export async function POST(
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Invalid review input.',
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -44,7 +44,7 @@ export async function POST(
     if (!approvedCents || approvedCents <= 0) {
       return NextResponse.json(
         { error: 'VALIDATION_ERROR', message: 'Enter a valid positive USD amount to credit.' },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -55,9 +55,15 @@ export async function POST(
     });
 
     if (error) {
-      return NextResponse.json({ error: 'RPC_ERROR', message: error.message }, { status: 400 });
+      return NextResponse.json(
+        { error: 'RPC_ERROR', message: error.message },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
     }
-    return NextResponse.json({ ok: true, data: { transactionId: data } });
+    return NextResponse.json(
+      { ok: true, data: { transactionId: data } },
+      { headers: NO_STORE_HEADERS }
+    );
   }
 
   const rpcName =
@@ -68,8 +74,14 @@ export async function POST(
   });
 
   if (error) {
-    return NextResponse.json({ error: 'RPC_ERROR', message: error.message }, { status: 400 });
+    return NextResponse.json(
+      { error: 'RPC_ERROR', message: error.message },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
   }
 
-  return NextResponse.json({ ok: true, data: { status: parsed.data.action } });
+  return NextResponse.json(
+    { ok: true, data: { status: parsed.data.action } },
+    { headers: NO_STORE_HEADERS }
+  );
 }

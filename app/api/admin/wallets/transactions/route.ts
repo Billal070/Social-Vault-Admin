@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { walletAdjustmentSchema } from '@/lib/schemas/admin';
 import { parseSignedUsdToCents } from '@/lib/format/currency';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 
 export async function GET(req: NextRequest) {
@@ -26,7 +26,10 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await query;
   if (error) {
-    return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   let items = (data ?? []).map((row) => {
@@ -56,11 +59,14 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({
-    items,
-    totalCount: items.length,
-    meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
-  });
+  return NextResponse.json(
+    {
+      items,
+      totalCount: items.length,
+      meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -75,7 +81,7 @@ export async function POST(req: NextRequest) {
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Invalid wallet adjustment values.',
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -83,7 +89,7 @@ export async function POST(req: NextRequest) {
   if (!amountUsdCents || amountUsdCents === 0) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Adjustment amount must be non-zero USD.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -97,7 +103,10 @@ export async function POST(req: NextRequest) {
   });
 
   if (error) {
-    return NextResponse.json({ error: 'RPC_ERROR', message: error.message }, { status: 400 });
+    return NextResponse.json(
+      { error: 'RPC_ERROR', message: error.message },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
   }
 
   const row = Array.isArray(data) ? data[0] : data;
@@ -115,6 +124,6 @@ export async function POST(req: NextRequest) {
         createdAt: row?.created_at ?? new Date().toISOString(),
       },
     },
-    { status: 201 }
+    { status: 201, headers: NO_STORE_HEADERS }
   );
 }

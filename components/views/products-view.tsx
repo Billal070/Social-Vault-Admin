@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { Package, Plus } from 'lucide-react';
+import { Package, Pencil, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,15 +34,17 @@ import {
 } from '@/components/admin/shared';
 import { formatUsdCents, toSlug } from '@/lib/format/currency';
 import {
+  useCategoriesQuery,
   useCreateProductMutation,
   useProductsQuery,
+  useUpdateProductMutation,
 } from '@/lib/queries/admin-queries';
 import {
   productFormSchema,
   type ProductFormValues,
 } from '@/lib/schemas/admin';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
-import type { ProductStatus } from '@/lib/types/admin';
+import type { Product, ProductStatus } from '@/lib/types/admin';
 
 const STATUS_OPTIONS: { label: string; value: ProductStatus | 'all' }[] = [
   { label: 'All', value: 'all' },
@@ -59,55 +61,92 @@ const COLUMNS = [
   { key: 'fulfillment', label: 'Fulfillment Asset' },
   { key: 'stock', label: 'Vault Stock', align: 'right' as const },
   { key: 'status', label: 'Status' },
+  { key: 'actions', label: 'Actions', align: 'right' as const },
 ];
+
+const DEFAULT_VALUES: ProductFormValues = {
+  title: '',
+  slug: '',
+  platformName: 'Facebook',
+  categoryName: '',
+  priceUsd: '',
+  fulfillmentMode: 'credential_vault',
+  warrantyHours: 24,
+  status: 'draft',
+  buyerSummary: '',
+  internalFulfillmentNote: '',
+};
 
 export function ProductsView() {
   const [search, setSearch] = React.useState('');
   const [status, setStatus] = React.useState<ProductStatus | 'all'>('all');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [editingProduct, setEditingProduct] = React.useState<Product | null>(null);
 
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const { data, isPending } = useProductsQuery({ search, status });
+  const categoriesQuery = useCategoriesQuery({});
   const createMutation = useCreateProductMutation();
+  const updateMutation = useUpdateProductMutation();
 
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
-    defaultValues: {
-      title: '',
-      slug: '',
-      platformName: 'Facebook',
-      categoryName: '',
-      priceUsd: '',
-      fulfillmentMode: 'credential_vault',
-      warrantyHours: 24,
-      status: 'draft',
-      buyerSummary: '',
-      internalFulfillmentNote: '',
-    },
+    defaultValues: DEFAULT_VALUES,
   });
+
+  const openCreateDrawer = () => {
+    setEditingProduct(null);
+    form.reset(DEFAULT_VALUES);
+    setDrawerOpen(true);
+  };
+
+  const openEditDrawer = (product: Product) => {
+    setEditingProduct(product);
+    form.reset({
+      title: product.title,
+      slug: product.slug,
+      platformName: product.platformName,
+      categoryName: product.categoryName,
+      priceUsd: (product.priceUsdCents / 100).toFixed(2),
+      fulfillmentMode: product.fulfillmentMode,
+      warrantyHours: product.warrantyHours,
+      status: product.status,
+      buyerSummary: product.buyerSummary,
+      internalFulfillmentNote: product.internalFulfillmentNote,
+    });
+    setDrawerOpen(true);
+  };
 
   const handleTitleChange = (value: string) => {
     form.setValue('title', value, { shouldValidate: true });
-    if (!form.formState.dirtyFields.slug) {
+    if (!editingProduct && !form.formState.dirtyFields.slug) {
       form.setValue('slug', toSlug(value), { shouldValidate: false });
     }
   };
 
   const onSubmit = async (values: ProductFormValues) => {
-    const result = await createMutation.mutateAsync(values);
+    const result = editingProduct
+      ? await updateMutation.mutateAsync({ productId: editingProduct.id, input: values })
+      : await createMutation.mutateAsync(values);
+
     if (result.ok) {
-      toast.success('Product listing created');
-      form.reset();
+      toast.success(editingProduct ? 'Product listing updated' : 'Product listing created');
+      form.reset(DEFAULT_VALUES);
+      setEditingProduct(null);
       setDrawerOpen(false);
+    } else if (result.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: result.message });
     } else {
-      toast.info('Product schema validated', {
-        description: result.message,
-      });
+      toast.error(
+        editingProduct ? 'Failed to update product' : 'Failed to create product',
+        { description: result.message }
+      );
     }
   };
 
   const isLoading = isPending || previewSkeletons;
   const isConnected = data?.meta.backendStatus === 'connected';
+  const isSaving = createMutation.isPending || updateMutation.isPending;
 
   return (
     <div className="space-y-6">
@@ -115,7 +154,7 @@ export function ProductsView() {
         title="Products"
         description="Manage USD-priced digital listings. Launching with Facebook-related products while keeping platform and category fields extensible."
         actions={
-          <Button type="button" size="sm" className="h-9" onClick={() => setDrawerOpen(true)}>
+          <Button type="button" size="sm" className="h-9" onClick={openCreateDrawer}>
             <Plus className="h-4 w-4" />
             <span>New Product</span>
           </Button>
@@ -148,11 +187,15 @@ export function ProductsView() {
         isEmpty={!data || data.items.length === 0}
         emptyIcon={Package}
         emptyTitle={isConnected ? 'No products created yet' : 'No products loaded from Supabase yet'}
-        emptyDescription="Once Supabase PostgreSQL is connected, your Facebook launch catalog—and any future platforms you add—will populate here with live USD pricing and vault counts."
+        emptyDescription={
+          isConnected
+            ? 'Create your first USD-priced Facebook product listing to start accepting orders and attaching Credential Vault stock.'
+            : 'Once Supabase PostgreSQL is connected, your Facebook launch catalog—and any future platforms you add—will populate here with live USD pricing and vault counts.'
+        }
         emptyAction={
-          <Button type="button" variant="outline" size="sm" onClick={() => setDrawerOpen(true)}>
+          <Button type="button" variant="outline" size="sm" onClick={openCreateDrawer}>
             <Plus className="h-4 w-4" />
-            <span>{isConnected ? 'Create First Product' : 'Test Product Composer Schema'}</span>
+            <span>Create First Product</span>
           </Button>
         }
       >
@@ -177,16 +220,37 @@ export function ProductsView() {
             <TableCell className="text-xs font-medium capitalize text-foreground">
               {product.status.replace('_', ' ')}
             </TableCell>
+            <TableCell className="text-right">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2.5 text-xs"
+                onClick={() => openEditDrawer(product)}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Edit</span>
+              </Button>
+            </TableCell>
           </TableRow>
         ))}
       </DataTablePanel>
 
-      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+      <Sheet
+        open={drawerOpen}
+        onOpenChange={(open) => {
+          setDrawerOpen(open);
+          if (!open) setEditingProduct(null);
+        }}
+      >
         <SheetContent side="right" className="sm:max-w-xl">
           <SheetHeader>
-            <SheetTitle>Create Product Listing</SheetTitle>
+            <SheetTitle>
+              {editingProduct ? 'Edit Product Listing' : 'Create Product Listing'}
+            </SheetTitle>
             <SheetDescription>
-              Facebook-first default with extensible platform naming. Validates against the shared Zod schema without writing fake records.
+              Facebook-first default with extensible platform naming. Buyer summary stays public on
+              the storefront while internal fulfillment notes remain strictly Owner-only.
             </SheetDescription>
           </SheetHeader>
 
@@ -234,9 +298,15 @@ export function ProductsView() {
                 <Label htmlFor="product-category">Category</Label>
                 <Input
                   id="product-category"
+                  list="product-category-suggestions"
                   placeholder="e.g., Facebook Business Managers"
                   {...form.register('categoryName')}
                 />
+                <datalist id="product-category-suggestions">
+                  {categoriesQuery.data?.items.map((cat) => (
+                    <option key={cat.id} value={cat.name} />
+                  ))}
+                </datalist>
                 <FieldError message={form.formState.errors.categoryName?.message} />
               </div>
 
@@ -344,14 +414,19 @@ export function ProductsView() {
                 type="button"
                 variant="outline"
                 onClick={() => {
-                  form.reset();
+                  form.reset(DEFAULT_VALUES);
+                  setEditingProduct(null);
                   setDrawerOpen(false);
                 }}
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={createMutation.isPending}>
-                Validate Listing
+              <Button type="submit" disabled={isSaving}>
+                {isSaving
+                  ? 'Saving…'
+                  : editingProduct
+                    ? 'Save Changes'
+                    : 'Create Listing'}
               </Button>
             </div>
           </form>

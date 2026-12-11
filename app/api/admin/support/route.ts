@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 
 export async function GET(req: NextRequest) {
@@ -28,7 +28,10 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await query;
   if (error) {
-    return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   let items = (data ?? []).map((row) => {
@@ -56,9 +59,12 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({
-    items,
-    totalCount: items.length,
-    meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
-  });
+  return NextResponse.json(
+    {
+      items,
+      totalCount: items.length,
+      meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }

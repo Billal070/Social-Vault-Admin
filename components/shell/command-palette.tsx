@@ -6,10 +6,12 @@ import { Command } from 'cmdk';
 import { Eye, LockKeyhole, Moon, Search, Sun } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { ALL_ADMIN_NAV_ITEMS } from '@/lib/navigation/nav-config';
+import { isSupabasePublicConfigured } from '@/lib/supabase/config';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 
 export function CommandPalette() {
   const router = useRouter();
+  const configured = isSupabasePublicConfigured();
   const open = useWorkspaceStore((state) => state.commandPaletteOpen);
   const setOpen = useWorkspaceStore((state) => state.setCommandPaletteOpen);
   const theme = useWorkspaceStore((state) => state.theme);
@@ -96,27 +98,31 @@ export function CommandPalette() {
                 )}
                 <span>Switch to {theme === 'light' ? 'Dark' : 'Light'} Mode</span>
               </Command.Item>
-              <Command.Item
-                value="Preview loading skeleton state UI"
-                onSelect={() => {
-                  togglePreviewSkeletons();
-                  setOpen(false);
-                }}
-                className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground aria-selected:bg-accent aria-selected:text-accent-foreground"
-              >
-                <Eye className="h-4 w-4 text-muted-foreground" />
-                <span>
-                  {previewSkeletons ? 'Disable' : 'Enable'} Table Loading Skeleton Preview
-                </span>
-              </Command.Item>
-              <Command.Item
-                value="Owner Sign-In Preview login screen"
-                onSelect={() => navigate('/login')}
-                className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground aria-selected:bg-accent aria-selected:text-accent-foreground"
-              >
-                <LockKeyhole className="h-4 w-4 text-muted-foreground" />
-                <span>Open Owner Sign-In Preview (Dev Only)</span>
-              </Command.Item>
+              {!configured && (
+                <>
+                  <Command.Item
+                    value="Preview loading skeleton state UI"
+                    onSelect={() => {
+                      togglePreviewSkeletons();
+                      setOpen(false);
+                    }}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground aria-selected:bg-accent aria-selected:text-accent-foreground"
+                  >
+                    <Eye className="h-4 w-4 text-muted-foreground" />
+                    <span>
+                      {previewSkeletons ? 'Disable' : 'Enable'} Table Loading Skeleton Preview
+                    </span>
+                  </Command.Item>
+                  <Command.Item
+                    value="Owner Sign-In Preview login screen"
+                    onSelect={() => navigate('/login')}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground aria-selected:bg-accent aria-selected:text-accent-foreground"
+                  >
+                    <LockKeyhole className="h-4 w-4 text-muted-foreground" />
+                    <span>Open Owner Sign-In Preview (Dev Only)</span>
+                  </Command.Item>
+                </>
+              )}
             </Command.Group>
           </Command.List>
         </Command>

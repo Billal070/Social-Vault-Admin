@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 import {
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Invalid batch import payload.',
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
   if (!template) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Unknown credential template.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
         error: 'VALIDATION_ERROR',
         message: `Batch rejected: ${summary.invalidCount} invalid line(s) found. Fix all lines before encrypting.`,
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
         error: 'ENCRYPTION_NOT_CONFIGURED',
         message: err instanceof Error ? err.message : 'Vault encryption key not configured.',
       },
-      { status: 503 }
+      { status: 503, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -124,14 +124,20 @@ export async function POST(req: NextRequest) {
   const service = createSupabaseServiceClient();
   const { error: itemErr } = await service.from('vault_items').insert(vaultItemRows);
   if (itemErr) {
-    return NextResponse.json({ error: 'DB_ERROR', message: itemErr.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: itemErr.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   const { error: secretErr } = await service.from('vault_item_secrets').insert(secretRows);
   if (secretErr) {
     const ids = vaultItemRows.map((r) => String(r.id));
     await service.from('vault_items').delete().in('id', ids);
-    return NextResponse.json({ error: 'DB_ERROR', message: secretErr.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: secretErr.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   await writeAuditLog({
@@ -157,6 +163,6 @@ export async function POST(req: NextRequest) {
         importedCount: vaultItemRows.length,
       },
     },
-    { status: 201, headers: { 'Cache-Control': 'no-store' } }
+    { status: 201, headers: NO_STORE_HEADERS }
   );
 }

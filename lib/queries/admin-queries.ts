@@ -21,11 +21,13 @@ import type {
   AnnouncementFormValues,
   CategoryFormValues,
   CouponFormValues,
+  InventorySyncSourceFormValues,
   PlatformSettingsFormValues,
   ProductFormValues,
+  SupportTicketUpdateValues,
   WalletAdjustmentFormValues,
 } from '@/lib/schemas/admin';
-import type { CustomerStanding, TicketStatus } from '@/lib/types/admin';
+import type { CouponStatus, CustomerStanding, TicketStatus } from '@/lib/types/admin';
 
 export const adminQueryKeys = {
   overview: ['admin', 'overview'] as const,
@@ -76,6 +78,21 @@ export function useCreateProductMutation() {
   });
 }
 
+export function useUpdateProductMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId, input }: { productId: string; input: ProductFormValues }) =>
+      getAdminRepository().updateProduct(productId, input),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
+        qc.invalidateQueries({ queryKey: ['admin', 'categories'] });
+        qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
+      }
+    },
+  });
+}
+
 export function useCategoriesQuery(filters: CategoryFilterParams) {
   return useQuery({
     queryKey: adminQueryKeys.categories(filters),
@@ -90,6 +107,20 @@ export function useCreateCategoryMutation() {
     onSuccess: (res) => {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: ['admin', 'categories'] });
+      }
+    },
+  });
+}
+
+export function useUpdateCategoryMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ categoryId, input }: { categoryId: string; input: CategoryFormValues }) =>
+      getAdminRepository().updateCategory(categoryId, input),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: ['admin', 'categories'] });
+        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
       }
     },
   });
@@ -124,6 +155,40 @@ export function useRevealVaultSecretMutation() {
     onSuccess: (res) => {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
+        qc.invalidateQueries({ queryKey: ['admin', 'vault-items'] });
+      }
+    },
+  });
+}
+
+export function useExportVaultItemsMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ vaultItemIds, reason }: { vaultItemIds: string[]; reason: string }) =>
+      getAdminRepository().exportVaultItems(vaultItemIds, reason),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
+      }
+    },
+  });
+}
+
+export function useUpdateVaultItemStatusMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      vaultItemId,
+      status,
+    }: {
+      vaultItemId: string;
+      status: 'available' | 'quarantined';
+    }) => getAdminRepository().updateVaultItemStatus(vaultItemId, status),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: ['admin', 'vault-items'] });
+        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
+        qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
       }
     },
   });
@@ -148,6 +213,32 @@ export function useInventorySyncSourcesQuery() {
   });
 }
 
+export function useCreateInventorySyncSourceMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: InventorySyncSourceFormValues) =>
+      getAdminRepository().createInventorySyncSource(input),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: adminQueryKeys.syncSources });
+      }
+    },
+  });
+}
+
+export function useToggleInventorySyncSourceMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ syncSourceId, isEnabled }: { syncSourceId: string; isEnabled: boolean }) =>
+      getAdminRepository().toggleInventorySyncSource(syncSourceId, isEnabled),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: adminQueryKeys.syncSources });
+      }
+    },
+  });
+}
+
 export function useTriggerGoogleSheetSyncMutation() {
   const qc = useQueryClient();
   return useMutation({
@@ -157,6 +248,7 @@ export function useTriggerGoogleSheetSyncMutation() {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: adminQueryKeys.syncSources });
         qc.invalidateQueries({ queryKey: ['admin', 'vault-items'] });
+        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
         qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
       }
     },
@@ -185,8 +277,14 @@ export function useRunFulfillmentSweepMutation() {
 }
 
 export function useOrderDeliveryUrlMutation() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (orderId: string) => getAdminRepository().requestOrderDeliveryUrl(orderId),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
+      }
+    },
   });
 }
 
@@ -227,6 +325,7 @@ export function useUpdateCustomerStandingMutation() {
     onSuccess: (res) => {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: ['admin', 'customers'] });
+        qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
       }
     },
   });
@@ -271,6 +370,7 @@ export function useWalletAdjustmentMutation() {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: ['admin', 'wallet-transactions'] });
         qc.invalidateQueries({ queryKey: ['admin', 'customers'] });
+        qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
       }
     },
   });
@@ -308,6 +408,21 @@ export function useSendTicketReplyMutation() {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: adminQueryKeys.ticketMessages(vars.ticketId) });
         qc.invalidateQueries({ queryKey: ['admin', 'support-tickets'] });
+        qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
+      }
+    },
+  });
+}
+
+export function useUpdateSupportTicketMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ticketId, input }: { ticketId: string; input: SupportTicketUpdateValues }) =>
+      getAdminRepository().updateSupportTicket(ticketId, input),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: ['admin', 'support-tickets'] });
+        qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
       }
     },
   });
@@ -332,6 +447,19 @@ export function useCreateCouponMutation() {
   });
 }
 
+export function useUpdateCouponStatusMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ couponId, status }: { couponId: string; status: CouponStatus }) =>
+      getAdminRepository().updateCouponStatus(couponId, status),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: adminQueryKeys.coupons });
+      }
+    },
+  });
+}
+
 export function useAnnouncementsQuery() {
   return useQuery({
     queryKey: adminQueryKeys.announcements,
@@ -344,6 +472,19 @@ export function useCreateAnnouncementMutation() {
   return useMutation({
     mutationFn: (input: AnnouncementFormValues) =>
       getAdminRepository().createAnnouncement(input),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: adminQueryKeys.announcements });
+      }
+    },
+  });
+}
+
+export function useUpdateAnnouncementPublishedMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ announcementId, isPublished }: { announcementId: string; isPublished: boolean }) =>
+      getAdminRepository().updateAnnouncementPublished(announcementId, isPublished),
     onSuccess: (res) => {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: adminQueryKeys.announcements });

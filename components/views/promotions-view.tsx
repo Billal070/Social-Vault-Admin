@@ -39,6 +39,8 @@ import {
   useCouponsQuery,
   useCreateAnnouncementMutation,
   useCreateCouponMutation,
+  useUpdateAnnouncementPublishedMutation,
+  useUpdateCouponStatusMutation,
 } from '@/lib/queries/admin-queries';
 import {
   announcementFormSchema,
@@ -47,6 +49,7 @@ import {
   type CouponFormValues,
 } from '@/lib/schemas/admin';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
+import type { CouponStatus } from '@/lib/types/admin';
 import { cn } from '@/lib/utils';
 
 const COUPON_COLUMNS = [
@@ -56,6 +59,7 @@ const COUPON_COLUMNS = [
   { key: 'usage', label: 'Redemptions', align: 'right' as const },
   { key: 'expires', label: 'Expires' },
   { key: 'status', label: 'Status' },
+  { key: 'actions', label: 'Actions', align: 'right' as const },
 ];
 
 const ANNOUNCEMENT_COLUMNS = [
@@ -73,7 +77,9 @@ export function PromotionsView() {
   const couponsQuery = useCouponsQuery();
   const announcementsQuery = useAnnouncementsQuery();
   const createCouponMutation = useCreateCouponMutation();
+  const updateCouponStatusMutation = useUpdateCouponStatusMutation();
   const createAnnouncementMutation = useCreateAnnouncementMutation();
+  const updateAnnouncementMutation = useUpdateAnnouncementPublishedMutation();
 
   const couponForm = useForm<CouponFormValues>({
     resolver: zodResolver(couponFormSchema),
@@ -105,10 +111,22 @@ export function PromotionsView() {
       toast.success('Coupon created');
       couponForm.reset();
       setCouponOpen(false);
+    } else if (result.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: result.message });
     } else {
-      toast.info('Coupon schema validated', {
-        description: result.message,
-      });
+      toast.error('Failed to create coupon', { description: result.message });
+    }
+  };
+
+  const handleCouponStatusToggle = async (id: string, currentStatus: CouponStatus) => {
+    const nextStatus: CouponStatus = currentStatus === 'active' ? 'disabled' : 'active';
+    const result = await updateCouponStatusMutation.mutateAsync({ couponId: id, status: nextStatus });
+    if (result.ok) {
+      toast.success(nextStatus === 'active' ? 'Coupon activated' : 'Coupon disabled');
+    } else if (result.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: result.message });
+    } else {
+      toast.error('Failed to update coupon status', { description: result.message });
     }
   };
 
@@ -118,10 +136,23 @@ export function PromotionsView() {
       toast.success('Announcement saved');
       announcementForm.reset();
       setAnnouncementOpen(false);
+    } else if (result.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: result.message });
     } else {
-      toast.info('Announcement schema validated', {
-        description: result.message,
-      });
+      toast.error('Failed to save announcement', { description: result.message });
+    }
+  };
+
+  const handleAnnouncementPublishToggle = async (id: string, isPublished: boolean) => {
+    const result = await updateAnnouncementMutation.mutateAsync({ announcementId: id, isPublished });
+    if (result.ok) {
+      toast.success(
+        isPublished ? 'Announcement published to storefront' : 'Announcement unpublished'
+      );
+    } else if (result.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: result.message });
+    } else {
+      toast.error('Failed to update announcement', { description: result.message });
     }
   };
 
@@ -184,7 +215,7 @@ export function PromotionsView() {
                 onClick={() => setCouponOpen(true)}
               >
                 <Plus className="h-4 w-4" />
-                <span>{isConnected ? 'Create First Coupon' : 'Test Coupon Composer'}</span>
+                <span>Create First Coupon</span>
               </Button>
             }
           >
@@ -211,6 +242,18 @@ export function PromotionsView() {
                 <TableCell className="text-xs font-medium capitalize text-foreground">
                   {coupon.status}
                 </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    disabled={updateCouponStatusMutation.isPending}
+                    onClick={() => handleCouponStatusToggle(coupon.id, coupon.status)}
+                  >
+                    {coupon.status === 'active' ? 'Disable' : 'Activate'}
+                  </Button>
+                </TableCell>
               </TableRow>
             ))}
           </DataTablePanel>
@@ -232,9 +275,7 @@ export function PromotionsView() {
                 onClick={() => setAnnouncementOpen(true)}
               >
                 <Megaphone className="h-4 w-4" />
-                <span>
-                  {isConnected ? 'Publish First Notice' : 'Preview Announcement Composer'}
-                </span>
+                <span>Publish First Notice</span>
               </Button>
             }
           >
@@ -249,8 +290,20 @@ export function PromotionsView() {
                 <TableCell className="text-xs capitalize text-muted-foreground">
                   {item.tone}
                 </TableCell>
-                <TableCell className="text-xs font-medium text-foreground">
-                  {item.isPublished ? 'Published' : 'Draft'}
+                <TableCell>
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      checked={item.isPublished}
+                      disabled={updateAnnouncementMutation.isPending}
+                      aria-label={`Toggle publish state for ${item.title}`}
+                      onCheckedChange={(checked) =>
+                        handleAnnouncementPublishToggle(item.id, checked)
+                      }
+                    />
+                    <span className="text-xs font-medium text-foreground">
+                      {item.isPublished ? 'Published' : 'Draft'}
+                    </span>
+                  </div>
                 </TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground">
                   {new Date(item.updatedAt).toLocaleDateString()}
@@ -267,7 +320,7 @@ export function PromotionsView() {
           <DialogHeader>
             <DialogTitle>Create Coupon Code</DialogTitle>
             <DialogDescription>
-              Configure a percentage or fixed USD discount validated via Zod without creating mock promos.
+              Configure a percentage or fixed USD checkout discount code.
             </DialogDescription>
           </DialogHeader>
 
@@ -370,7 +423,7 @@ export function PromotionsView() {
                 Cancel
               </Button>
               <Button type="submit" disabled={createCouponMutation.isPending}>
-                Validate Coupon
+                {createCouponMutation.isPending ? 'Creating…' : 'Create Coupon'}
               </Button>
             </DialogFooter>
           </form>
@@ -383,7 +436,8 @@ export function PromotionsView() {
           <DialogHeader>
             <DialogTitle>Compose Storefront Announcement</DialogTitle>
             <DialogDescription>
-              Draft a buyer-safe storefront banner with live preview. Never include internal operational or inventory workflow references.
+              Draft a buyer-safe storefront banner with live preview. Never include internal
+              operational or inventory workflow references.
             </DialogDescription>
           </DialogHeader>
 
@@ -484,7 +538,7 @@ export function PromotionsView() {
                 Cancel
               </Button>
               <Button type="submit" disabled={createAnnouncementMutation.isPending}>
-                Validate Notice
+                {createAnnouncementMutation.isPending ? 'Saving…' : 'Save Announcement'}
               </Button>
             </DialogFooter>
           </form>

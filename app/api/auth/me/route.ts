@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { NO_STORE_HEADERS } from '@/lib/server/auth-helpers';
 import { isSupabaseAdminConfigured } from '@/lib/supabase/config';
 import { createSupabaseServerClient, createSupabaseServiceClient } from '@/lib/supabase/server';
 
@@ -6,7 +7,7 @@ export async function GET() {
   if (!isSupabaseAdminConfigured()) {
     return NextResponse.json(
       { configured: false, authenticated: false, owner: null },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: NO_STORE_HEADERS }
     );
   }
 
@@ -18,7 +19,7 @@ export async function GET() {
   if (!user) {
     return NextResponse.json(
       { configured: true, authenticated: false, owner: null },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: NO_STORE_HEADERS }
     );
   }
 
@@ -38,7 +39,7 @@ export async function GET() {
   ) {
     return NextResponse.json(
       { configured: true, authenticated: false, owner: null },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: NO_STORE_HEADERS }
     );
   }
 
@@ -52,6 +53,6 @@ export async function GET() {
         displayName: profile.display_name,
       },
     },
-    { headers: { 'Cache-Control': 'no-store' } }
+    { headers: NO_STORE_HEADERS }
   );
 }

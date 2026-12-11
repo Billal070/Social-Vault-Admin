@@ -11,7 +11,8 @@ import type {
   AuditLog,
   Category,
   Coupon,
-  CryptoDepositRequest,
+  CouponStatus,
+  CryptoDepositsResult,
   Customer,
   CustomerStanding,
   DashboardOverviewSummary,
@@ -23,14 +24,26 @@ import type {
   PlatformSettings,
   Product,
   SupportTicket,
+  TicketPriority,
   TicketStatus,
+  VaultExportPayload,
   VaultItemSummary,
   VaultSecretPayload,
   WalletTransaction,
 } from '@/lib/types/admin';
 import { DEFAULT_UNCONFIGURED_SETTINGS } from '@/lib/services/unconfigured-adapter';
 
-function toQueryString(params: Record<string, string | undefined>): string {
+export class AdminUnauthorizedError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'AdminUnauthorizedError';
+    this.status = status;
+  }
+}
+
+export function toQueryString(params: Record<string, string | undefined>): string {
   const qs = new URLSearchParams();
   for (const [key, val] of Object.entries(params)) {
     if (val && val !== 'all') {
@@ -41,28 +54,53 @@ function toQueryString(params: Record<string, string | undefined>): string {
   return encoded ? `?${encoded}` : '';
 }
 
-async function apiGet<T>(url: string, fallback: T): Promise<T> {
-  const response = await fetch(url, {
+function redirectToLoginOnAuthFailure(status: number): void {
+  if (typeof window === 'undefined') return;
+  if (window.location.pathname === '/login') return;
+  const reason = status === 403 ? 'forbidden' : 'session_expired';
+  const next = encodeURIComponent(window.location.pathname + window.location.search);
+  window.location.assign(`/login?error=${reason}&next=${next}`);
+}
+
+export async function apiGet<T>(
+  url: string,
+  fallback: T,
+  fetchImpl: typeof fetch = fetch
+): Promise<T> {
+  const response = await fetchImpl(url, {
     method: 'GET',
     credentials: 'same-origin',
     cache: 'no-store',
   });
+
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403 || response.status === 503) {
+    if (response.status === 503) {
       return fallback;
     }
-    throw new Error(`Request failed (${response.status})`);
+    if (response.status === 401 || response.status === 403) {
+      redirectToLoginOnAuthFailure(response.status);
+      throw new AdminUnauthorizedError(
+        response.status,
+        response.status === 403
+          ? 'Owner authorization required.'
+          : 'Your Owner session has expired. Please sign in again.'
+      );
+    }
+    const json = (await response.json().catch(() => ({}))) as { message?: string };
+    throw new Error(json.message ?? `Request failed (${response.status})`);
   }
+
   return (await response.json()) as T;
 }
 
-async function apiMutate<T>(
+export async function apiMutate<T>(
   url: string,
-  method: 'POST' | 'PUT' | 'PATCH',
-  payload?: unknown
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  payload?: unknown,
+  fetchImpl: typeof fetch = fetch
 ): Promise<MutationOutcome<T>> {
   try {
-    const response = await fetch(url, {
+    const response = await fetchImpl(url, {
       method,
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
@@ -78,6 +116,9 @@ async function apiMutate<T>(
     };
 
     if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        redirectToLoginOnAuthFailure(response.status);
+      }
       const code =
         response.status === 503
           ? 'BACKEND_NOT_CONNECTED'
@@ -119,6 +160,7 @@ export const serverApiAdminRepository: AdminDataRepository = {
       pendingCryptoDepositsCount: null,
       availableVaultUnitsCount: null,
       openDisputesAndTicketsCount: null,
+      pendingFulfillmentJobsCount: null,
       pendingDeposits: [],
       openDisputes: [],
       lowStockProducts: [],
@@ -138,6 +180,10 @@ export const serverApiAdminRepository: AdminDataRepository = {
     return apiMutate<Product>('/api/admin/products', 'POST', input);
   },
 
+  async updateProduct(productId, input) {
+    return apiMutate<Product>(`/api/admin/products/${encodeURIComponent(productId)}`, 'PATCH', input);
+  },
+
   async listCategories(filters) {
     return apiGet<PaginatedResult<Category>>(
       `/api/admin/categories${toQueryString({ search: filters.search, platform: filters.platform })}`,
@@ -147,6 +193,14 @@ export const serverApiAdminRepository: AdminDataRepository = {
 
   async createCategory(input) {
     return apiMutate<Category>('/api/admin/categories', 'POST', input);
+  },
+
+  async updateCategory(categoryId, input) {
+    return apiMutate<Category>(
+      `/api/admin/categories/${encodeURIComponent(categoryId)}`,
+      'PATCH',
+      input
+    );
   },
 
   async listVaultItems(filters) {
@@ -176,6 +230,21 @@ export const serverApiAdminRepository: AdminDataRepository = {
     );
   },
 
+  async exportVaultItems(vaultItemIds: string[], reason: string) {
+    return apiMutate<VaultExportPayload>('/api/admin/vault/export', 'POST', {
+      vaultItemIds,
+      reason,
+    });
+  },
+
+  async updateVaultItemStatus(vaultItemId: string, status: 'available' | 'quarantined') {
+    return apiMutate<{ id: string; status: 'available' | 'quarantined' }>(
+      `/api/admin/vault/${encodeURIComponent(vaultItemId)}`,
+      'PATCH',
+      { status }
+    );
+  },
+
   async rotateVaultKeys() {
     return apiMutate<{
       activeKeyVersion: number;
@@ -188,6 +257,18 @@ export const serverApiAdminRepository: AdminDataRepository = {
     return apiGet<PaginatedResult<InventorySyncSource>>(
       '/api/admin/vault/sync-sheets',
       emptyFallback()
+    );
+  },
+
+  async createInventorySyncSource(input) {
+    return apiMutate<InventorySyncSource>('/api/admin/vault/sync-sources', 'POST', input);
+  },
+
+  async toggleInventorySyncSource(syncSourceId: string, isEnabled: boolean) {
+    return apiMutate<{ id: string; isEnabled: boolean }>(
+      `/api/admin/vault/sync-sources/${encodeURIComponent(syncSourceId)}`,
+      'PATCH',
+      { isEnabled }
     );
   },
 
@@ -258,12 +339,15 @@ export const serverApiAdminRepository: AdminDataRepository = {
   },
 
   async listCryptoDeposits(filters) {
-    return apiGet<PaginatedResult<CryptoDepositRequest>>(
+    return apiGet<CryptoDepositsResult>(
       `/api/admin/wallets/deposits${toQueryString({
         search: filters.search,
         status: filters.status,
       })}`,
-      emptyFallback()
+      {
+        ...emptyFallback(),
+        summary: null,
+      }
     );
   },
 
@@ -320,12 +404,28 @@ export const serverApiAdminRepository: AdminDataRepository = {
     );
   },
 
+  async updateSupportTicket(ticketId, input) {
+    return apiMutate<{ id: string; status: TicketStatus; priority: TicketPriority }>(
+      `/api/admin/support/${encodeURIComponent(ticketId)}`,
+      'PATCH',
+      input
+    );
+  },
+
   async listCoupons() {
     return apiGet<PaginatedResult<Coupon>>('/api/admin/promotions/coupons', emptyFallback());
   },
 
   async createCoupon(input) {
     return apiMutate<Coupon>('/api/admin/promotions/coupons', 'POST', input);
+  },
+
+  async updateCouponStatus(couponId: string, status: CouponStatus) {
+    return apiMutate<{ id: string; status: CouponStatus }>(
+      `/api/admin/promotions/coupons/${encodeURIComponent(couponId)}`,
+      'PATCH',
+      { status }
+    );
   },
 
   async listAnnouncements() {
@@ -337,6 +437,14 @@ export const serverApiAdminRepository: AdminDataRepository = {
 
   async createAnnouncement(input) {
     return apiMutate<Announcement>('/api/admin/promotions/announcements', 'POST', input);
+  },
+
+  async updateAnnouncementPublished(announcementId: string, isPublished: boolean) {
+    return apiMutate<{ id: string; isPublished: boolean }>(
+      `/api/admin/promotions/announcements/${encodeURIComponent(announcementId)}`,
+      'PATCH',
+      { isPublished }
+    );
   },
 
   async listAuditLogs(filters) {

@@ -2,10 +2,10 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { AlertTriangle, ArrowLeft, Moon, Shield, Sun } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Moon, Shield, ShieldAlert, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,15 +15,20 @@ import {
   ownerSignInPreviewSchema,
   type OwnerSignInPreviewValues,
 } from '@/lib/schemas/admin';
+import { sanitizeRedirectPath } from '@/lib/server/auth-helpers';
 import { isSupabasePublicConfigured } from '@/lib/supabase/config';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 
 export function LoginPreviewView() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const theme = useWorkspaceStore((state) => state.theme);
   const toggleTheme = useWorkspaceStore((state) => state.toggleTheme);
   const configured = isSupabasePublicConfigured();
   const [submitting, setSubmitting] = React.useState(false);
+
+  const authErrorParam = searchParams.get('error');
+  const nextPath = sanitizeRedirectPath(searchParams.get('next'));
 
   const form = useForm<OwnerSignInPreviewValues>({
     resolver: zodResolver(ownerSignInPreviewSchema),
@@ -62,7 +67,7 @@ export function LoginPreviewView() {
       }
 
       toast.success('Signed in as Owner');
-      router.replace('/');
+      router.replace(nextPath);
       router.refresh();
     } catch {
       toast.error('Unable to reach authentication server');
@@ -97,6 +102,41 @@ export function LoginPreviewView() {
 
       <main className="flex flex-1 items-center justify-center px-4 py-12">
         <div className="w-full max-w-md space-y-5">
+          {authErrorParam === 'forbidden' && (
+            <div
+              role="alert"
+              className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-xs text-foreground"
+            >
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                <div className="space-y-1">
+                  <p className="font-semibold">Owner Access Required</p>
+                  <p className="leading-relaxed text-muted-foreground">
+                    This account does not have active Owner permissions. Sign in with the verified
+                    Owner account to access Social Vault Admin.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {authErrorParam === 'session_expired' && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-foreground"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div className="space-y-1">
+                  <p className="font-semibold">Session Expired</p>
+                  <p className="leading-relaxed text-muted-foreground">
+                    Your Owner session has expired or been revoked. Sign in again to continue.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {!configured && (
             <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-foreground">
               <div className="flex items-start gap-2.5">

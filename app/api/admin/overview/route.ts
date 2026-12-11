@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 
 export async function GET(req: NextRequest) {
@@ -8,12 +8,20 @@ export async function GET(req: NextRequest) {
 
   const service = createSupabaseServiceClient();
 
-  const [metricsRes, depositsRes, disputesRes, productsRes, stockRes, auditRes] = await Promise.all([
+  const [
+    metricsRes,
+    depositsRes,
+    disputesRes,
+    productsRes,
+    stockRes,
+    auditRes,
+    pendingJobsRes,
+  ] = await Promise.all([
     service.rpc('get_owner_dashboard_metrics'),
     service
       .from('crypto_deposit_requests')
       .select(
-        'id, crypto_asset, network, tx_hash, destination_address, expected_usd_cents, status, submitted_at, owner_review_note, profiles!crypto_deposit_requests_user_id_fkey(email)'
+        'id, crypto_asset, network, tx_hash, destination_address, expected_usd_cents, approved_usd_cents, status, submitted_at, owner_review_note, profiles!crypto_deposit_requests_user_id_fkey(email)'
       )
       .in('status', ['pending_review', 'flagged'])
       .order('submitted_at', { ascending: false })
@@ -39,7 +47,18 @@ export async function GET(req: NextRequest) {
       .select('id, category, action, target_entity, sensitivity, ip_address, created_at')
       .order('created_at', { ascending: false })
       .limit(8),
+    service
+      .from('fulfillment_jobs')
+      .select('id', { count: 'exact', head: true })
+      .in('status', ['pending', 'failed']),
   ]);
+
+  if (metricsRes.error) {
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: metricsRes.error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
 
   const metricsRow = Array.isArray(metricsRes.data) ? metricsRes.data[0] : metricsRes.data;
   const stockMap = new Map<string, number>(
@@ -59,6 +78,10 @@ export async function GET(req: NextRequest) {
       txHash: row.tx_hash,
       destinationAddress: row.destination_address,
       expectedUsdCents: Number(row.expected_usd_cents),
+      approvedUsdCents:
+        row.approved_usd_cents === null || row.approved_usd_cents === undefined
+          ? null
+          : Number(row.approved_usd_cents),
       status: row.status,
       submittedAt: row.submitted_at,
       ownerReviewNote: row.owner_review_note,
@@ -120,6 +143,7 @@ export async function GET(req: NextRequest) {
       pendingCryptoDepositsCount: Number(metricsRow?.pending_crypto_deposits_count ?? 0),
       availableVaultUnitsCount: Number(metricsRow?.available_vault_units_count ?? 0),
       openDisputesAndTicketsCount: Number(metricsRow?.open_disputes_and_tickets_count ?? 0),
+      pendingFulfillmentJobsCount: pendingJobsRes.count ?? 0,
       pendingDeposits,
       openDisputes,
       lowStockProducts,
@@ -129,6 +153,6 @@ export async function GET(req: NextRequest) {
         fetchedAt: new Date().toISOString(),
       },
     },
-    { headers: { 'Cache-Control': 'no-store' } }
+    { headers: NO_STORE_HEADERS }
   );
 }

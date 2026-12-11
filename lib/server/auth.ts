@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { isSupabaseAdminConfigured } from '@/lib/supabase/config';
 import { createSupabaseServerClient, createSupabaseServiceClient } from '@/lib/supabase/server';
+import { isOriginAllowed, NO_STORE_HEADERS } from '@/lib/server/auth-helpers';
+
+export { isOriginAllowed, NO_STORE_HEADERS };
 
 export interface VerifiedOwnerSession {
   userId: string;
@@ -11,39 +14,6 @@ export interface VerifiedOwnerSession {
 export type OwnerAuthResult =
   | { ok: true; owner: VerifiedOwnerSession }
   | { ok: false; response: NextResponse };
-
-const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-
-function isOriginAllowed(req: NextRequest): boolean {
-  if (!MUTATING_METHODS.has(req.method.toUpperCase())) {
-    return true;
-  }
-
-  const origin = req.headers.get('origin');
-  if (!origin) {
-    // Non-browser or same-origin requests without Origin header are still protected by SameSite cookies
-    return true;
-  }
-
-  const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
-  const configuredAppUrl = process.env.APP_URL?.trim();
-
-  try {
-    const parsedOrigin = new URL(origin);
-    if (host && parsedOrigin.host === host) {
-      return true;
-    }
-    if (configuredAppUrl) {
-      const parsedConfigured = new URL(configuredAppUrl);
-      if (parsedOrigin.origin === parsedConfigured.origin) {
-        return true;
-      }
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Authorizes an incoming Next.js Admin Route Handler strictly for the single active Owner.
@@ -64,7 +34,7 @@ export async function requireOwnerSession(req: NextRequest): Promise<OwnerAuthRe
           message:
             'Supabase backend environment variables are not configured on this deployment.',
         },
-        { status: 503, headers: { 'Cache-Control': 'no-store' } }
+        { status: 503, headers: NO_STORE_HEADERS }
       ),
     };
   }
@@ -74,7 +44,7 @@ export async function requireOwnerSession(req: NextRequest): Promise<OwnerAuthRe
       ok: false,
       response: NextResponse.json(
         { error: 'FORBIDDEN_ORIGIN', message: 'Cross-origin mutation rejected.' },
-        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+        { status: 403, headers: NO_STORE_HEADERS }
       ),
     };
   }

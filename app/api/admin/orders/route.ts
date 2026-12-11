@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 import {
@@ -36,7 +36,10 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await query;
   if (error) {
-    return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   let items = (data ?? []).map((row) => {
@@ -81,16 +84,19 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({
-    items,
-    totalCount: items.length,
-    meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
-  });
+  return NextResponse.json(
+    {
+      items,
+      totalCount: items.length,
+      meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
 /**
  * Owner Manual Fulfillment Sweep or Single-Order Fulfillment Retry.
- * Works on any Vercel plan (Hobby or Pro) as immediate manual outbox recovery.
+ * Bounded to 8 seconds for Vercel Hobby serverless execution limits.
  */
 export async function POST(req: NextRequest) {
   const auth = await requireOwnerSession(req);
@@ -101,7 +107,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Invalid sweep request.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -118,14 +124,25 @@ export async function POST(req: NextRequest) {
     );
 
     if (claimErr) {
-      return NextResponse.json({ error: 'DB_ERROR', message: claimErr.message }, { status: 500 });
+      return NextResponse.json(
+        { error: 'DB_ERROR', message: claimErr.message },
+        { status: 500, headers: NO_STORE_HEADERS }
+      );
     }
 
     if (!Array.isArray(claimedRows) || claimedRows.length === 0) {
-      return NextResponse.json({
-        ok: true,
-        data: { claimed: 0, completed: 0, failed: 0, message: 'No pending outbox job for this order.' },
-      });
+      return NextResponse.json(
+        {
+          ok: true,
+          data: {
+            claimed: 0,
+            completed: 0,
+            failed: 0,
+            message: 'No pending outbox job for this order.',
+          },
+        },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     const outcome = await processClaimedFulfillmentJob(claimedRows[0] as ClaimedFulfillmentJob);
@@ -139,20 +156,23 @@ export async function POST(req: NextRequest) {
       metadata: { status: outcome.status },
     });
 
-    return NextResponse.json({
-      ok: true,
-      data: {
-        claimed: 1,
-        completed: outcome.status === 'completed' ? 1 : 0,
-        failed: outcome.status === 'failed' ? 1 : 0,
-        outcome,
+    return NextResponse.json(
+      {
+        ok: true,
+        data: {
+          claimed: 1,
+          completed: outcome.status === 'completed' ? 1 : 0,
+          failed: outcome.status === 'failed' ? 1 : 0,
+          outcome,
+        },
       },
-    });
+      { headers: NO_STORE_HEADERS }
+    );
   }
 
   const summary = await runBoundedFulfillmentSweep({
     workerId: `owner:${auth.owner.userId}`,
-    timeBudgetMs: 12_000,
+    timeBudgetMs: 8_000,
   });
 
   await writeAuditLog({
@@ -169,5 +189,5 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  return NextResponse.json({ ok: true, data: summary });
+  return NextResponse.json({ ok: true, data: summary }, { headers: NO_STORE_HEADERS });
 }

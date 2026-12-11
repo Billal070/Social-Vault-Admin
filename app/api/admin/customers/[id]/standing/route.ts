@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 
@@ -19,7 +19,7 @@ export async function PATCH(
   if (!z.string().uuid().safeParse(id).success) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Invalid customer ID.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -28,7 +28,7 @@ export async function PATCH(
   if (!parsed.success) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Invalid customer standing value.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -39,12 +39,19 @@ export async function PATCH(
     .eq('id', id)
     .eq('role', 'buyer')
     .select('id, standing')
-    .single();
+    .maybeSingle();
 
-  if (error || !data) {
+  if (error) {
     return NextResponse.json(
-      { error: 'DB_ERROR', message: error?.message ?? 'Buyer account not found.' },
-      { status: 404 }
+      { error: 'DB_ERROR', message: error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (!data) {
+    return NextResponse.json(
+      { error: 'NOT_FOUND', message: 'Buyer account not found.' },
+      { status: 404, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -58,5 +65,5 @@ export async function PATCH(
     metadata: { standing: parsed.data.standing },
   });
 
-  return NextResponse.json({ ok: true, data });
+  return NextResponse.json({ ok: true, data }, { headers: NO_STORE_HEADERS });
 }

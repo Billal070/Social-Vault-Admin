@@ -61,6 +61,7 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
       pendingCryptoDepositsCount: null,
       availableVaultUnitsCount: null,
       openDisputesAndTicketsCount: null,
+      pendingFulfillmentJobsCount: null,
       pendingDeposits: [],
       openDisputes: [],
       lowStockProducts: [],
@@ -77,12 +78,20 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('product creation');
   },
 
+  async updateProduct() {
+    return notConnectedMutation('product update');
+  },
+
   async listCategories() {
     return emptyPage();
   },
 
   async createCategory() {
     return notConnectedMutation('category creation');
+  },
+
+  async updateCategory() {
+    return notConnectedMutation('category update');
   },
 
   async listVaultItems() {
@@ -97,12 +106,28 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('protected credential reveal');
   },
 
+  async exportVaultItems() {
+    return notConnectedMutation('audited credential export');
+  },
+
+  async updateVaultItemStatus() {
+    return notConnectedMutation('vault item quarantine/restore');
+  },
+
   async rotateVaultKeys() {
     return notConnectedMutation('vault encryption key rotation');
   },
 
   async listInventorySyncSources() {
     return emptyPage();
+  },
+
+  async createInventorySyncSource() {
+    return notConnectedMutation('Google Sheets sync source setup');
+  },
+
+  async toggleInventorySyncSource() {
+    return notConnectedMutation('Google Sheets sync source update');
   },
 
   async triggerGoogleSheetSync() {
@@ -138,7 +163,10 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
   },
 
   async listCryptoDeposits() {
-    return emptyPage();
+    return {
+      ...emptyPage(),
+      summary: null,
+    };
   },
 
   async reviewCryptoDeposit() {
@@ -165,6 +193,10 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('support ticket reply');
   },
 
+  async updateSupportTicket() {
+    return notConnectedMutation('support ticket update');
+  },
+
   async listCoupons() {
     return emptyPage();
   },
@@ -173,12 +205,20 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('coupon creation');
   },
 
+  async updateCouponStatus() {
+    return notConnectedMutation('coupon status update');
+  },
+
   async listAnnouncements() {
     return emptyPage();
   },
 
   async createAnnouncement() {
     return notConnectedMutation('storefront announcement');
+  },
+
+  async updateAnnouncementPublished() {
+    return notConnectedMutation('announcement publication update');
   },
 
   async listAuditLogs() {

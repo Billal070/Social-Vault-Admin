@@ -167,3 +167,59 @@ export const ownerSignInPreviewSchema = z.object({
 });
 
 export type OwnerSignInPreviewValues = z.infer<typeof ownerSignInPreviewSchema>;
+
+export const vaultItemStatusUpdateSchema = z.object({
+  status: z.enum(['available', 'quarantined']),
+  reason: z.string().trim().max(300).optional(),
+});
+
+export type VaultItemStatusUpdateValues = z.infer<typeof vaultItemStatusUpdateSchema>;
+
+export const inventorySyncSourceFormSchema = z.object({
+  label: z.string().trim().min(3, 'Provide a sync mapping label (min 3 characters).').max(80),
+  spreadsheetId: z
+    .string()
+    .trim()
+    .min(10, 'Enter a valid Google Spreadsheet ID.')
+    .max(120)
+    .regex(/^[A-Za-z0-9_-]+$/, 'Spreadsheet ID may only contain letters, numbers, dashes, and underscores.'),
+  sheetTabName: z.string().trim().min(1, 'Sheet tab name is required.').max(80),
+  targetProductId: z.string().uuid('Select a valid target product.'),
+  sourceRecordIdCol: z.string().trim().min(1, 'Stable Record ID column header is required.').max(60),
+  usernameCol: z.string().trim().min(1, 'Username column header is required.').max(60),
+  passwordCol: z.string().trim().min(1, 'Password column header is required.').max(60),
+  statusCol: z.string().trim().min(1, 'Status column header is required.').max(60),
+  orderIdCol: z.string().trim().min(1, 'Order ID column header is required.').max(60),
+  buyerIdCol: z.string().trim().min(1, 'Buyer ID column header is required.').max(60),
+  emailCol: z.string().trim().max(60),
+  emailPasswordCol: z.string().trim().max(60),
+  twoFactorSecretCol: z.string().trim().max(60),
+  recoveryInfoCol: z.string().trim().max(60),
+  isEnabled: z.boolean(),
+});
+
+export type InventorySyncSourceFormValues = z.infer<typeof inventorySyncSourceFormSchema>;
+
+export const supportTicketUpdateSchema = z
+  .object({
+    status: z.enum(['open', 'awaiting_buyer', 'resolved']).optional(),
+    priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
+  })
+  .refine((val) => val.status !== undefined || val.priority !== undefined, {
+    message: 'Specify at least a status or priority update.',
+  });
+
+export type SupportTicketUpdateValues = z.infer<typeof supportTicketUpdateSchema>;
+
+export const couponStatusUpdateSchema = z.object({
+  status: z.enum(['active', 'scheduled', 'expired', 'disabled']),
+});
+
+export type CouponStatusUpdateValues = z.infer<typeof couponStatusUpdateSchema>;
+
+export const announcementUpdateSchema = z.object({
+  isPublished: z.boolean(),
+});
+
+export type AnnouncementUpdateValues = z.infer<typeof announcementUpdateSchema>;
+

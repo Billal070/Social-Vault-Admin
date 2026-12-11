@@ -6,6 +6,14 @@ import { useForm } from 'react-hook-form';
 import { CheckCircle2, LifeBuoy, MessageSquare, Send, User } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -19,10 +27,11 @@ import {
   useSendTicketReplyMutation,
   useSupportTicketsQuery,
   useTicketMessagesQuery,
+  useUpdateSupportTicketMutation,
 } from '@/lib/queries/admin-queries';
 import { ticketReplySchema, type TicketReplyFormValues } from '@/lib/schemas/admin';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
-import type { TicketStatus } from '@/lib/types/admin';
+import type { TicketPriority, TicketStatus } from '@/lib/types/admin';
 import { cn } from '@/lib/utils';
 
 const STATUS_OPTIONS: { label: string; value: TicketStatus | 'all' }[] = [
@@ -48,6 +57,7 @@ export function SupportView() {
 
   const messagesQuery = useTicketMessagesQuery(activeTicketId);
   const replyMutation = useSendTicketReplyMutation();
+  const updateTicketMutation = useUpdateSupportTicketMutation();
 
   const replyForm = useForm<TicketReplyFormValues>({
     resolver: zodResolver(ticketReplySchema),
@@ -56,10 +66,7 @@ export function SupportView() {
 
   const handleReplySubmit = async (values: TicketReplyFormValues) => {
     if (!activeTicketId) {
-      toast.info('Reply schema validated', {
-        description:
-          'Select an active buyer ticket once Supabase PostgreSQL messaging is connected.',
-      });
+      toast.error('Select an active support ticket before sending a reply.');
       return;
     }
 
@@ -72,22 +79,32 @@ export function SupportView() {
     if (res.ok) {
       toast.success('Reply sent to buyer');
       replyForm.reset();
+    } else if (res.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Backend not connected', { description: res.message });
     } else {
       toast.error('Failed to send reply', { description: res.message });
     }
   };
 
-  const handleMarkResolved = async () => {
+  const handleTicketUpdate = async (patch: {
+    status?: TicketStatus;
+    priority?: TicketPriority;
+  }) => {
     if (!activeTicketId) return;
-    const res = await replyMutation.mutateAsync({
+    const res = await updateTicketMutation.mutateAsync({
       ticketId: activeTicketId,
-      body: 'Ticket marked resolved by Social Vault Support.',
-      nextStatus: 'resolved',
+      input: patch,
     });
     if (res.ok) {
-      toast.success('Ticket marked resolved');
+      toast.success(
+        patch.status
+          ? `Ticket status updated to ${patch.status.replace('_', ' ')}`
+          : `Ticket priority updated to ${patch.priority}`
+      );
+    } else if (res.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Backend not connected', { description: res.message });
     } else {
-      toast.error('Action failed', { description: res.message });
+      toast.error('Failed to update ticket', { description: res.message });
     }
   };
 
@@ -189,8 +206,8 @@ export function SupportView() {
                 variant="ghost"
                 size="sm"
                 className="h-6 px-2 text-[11px]"
-                disabled={replyMutation.isPending}
-                onClick={handleMarkResolved}
+                disabled={updateTicketMutation.isPending}
+                onClick={() => handleTicketUpdate({ status: 'resolved' })}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 <span>Mark Resolved</span>
@@ -247,7 +264,7 @@ export function SupportView() {
               {...replyForm.register('body')}
             />
             <FieldError message={replyForm.formState.errors.body?.message} />
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] text-muted-foreground">
                 Never paste raw credentials or internal Sheet links in support replies.
               </span>
@@ -255,11 +272,11 @@ export function SupportView() {
                 type="submit"
                 size="sm"
                 variant={selectedTicket ? 'default' : 'outline'}
-                disabled={replyMutation.isPending}
-                className="h-8"
+                disabled={!selectedTicket || replyMutation.isPending}
+                className="h-8 shrink-0"
               >
                 <Send className="h-3.5 w-3.5" />
-                <span>{selectedTicket ? 'Send Reply' : 'Validate Reply'}</span>
+                <span>{replyMutation.isPending ? 'Sending…' : 'Send Reply'}</span>
               </Button>
             </div>
           </form>
@@ -277,24 +294,74 @@ export function SupportView() {
                 {selectedTicket ? selectedTicket.buyerEmail : 'No buyer selected'}
               </span>
             </div>
-            <div className="space-y-2.5 border-t border-border pt-4 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Ticket Status</span>
-                <span className="capitalize text-foreground">
-                  {selectedTicket ? selectedTicket.status.replace('_', ' ') : '—'}
-                </span>
-              </div>
+
+            <div className="space-y-3 border-t border-border pt-4 text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Linked Order</span>
                 <span className="font-mono text-foreground">
                   {selectedTicket?.orderReference ?? '—'}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Priority</span>
-                <span className="capitalize text-foreground">
-                  {selectedTicket?.priority ?? '—'}
-                </span>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="ticket-status-select" className="text-xs text-muted-foreground">
+                  Ticket Status
+                </Label>
+                {selectedTicket ? (
+                  <Select
+                    value={selectedTicket.status}
+                    disabled={updateTicketMutation.isPending}
+                    onValueChange={(val) =>
+                      handleTicketUpdate({ status: val as TicketStatus })
+                    }
+                  >
+                    <SelectTrigger
+                      id="ticket-status-select"
+                      aria-label="Update ticket status"
+                      className="h-8 text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="open">Open</SelectItem>
+                      <SelectItem value="awaiting_buyer">Awaiting Buyer</SelectItem>
+                      <SelectItem value="resolved">Resolved</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-foreground">—</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="ticket-priority-select" className="text-xs text-muted-foreground">
+                  Priority
+                </Label>
+                {selectedTicket ? (
+                  <Select
+                    value={selectedTicket.priority}
+                    disabled={updateTicketMutation.isPending}
+                    onValueChange={(val) =>
+                      handleTicketUpdate({ priority: val as TicketPriority })
+                    }
+                  >
+                    <SelectTrigger
+                      id="ticket-priority-select"
+                      aria-label="Update ticket priority"
+                      className="h-8 text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="low">Low</SelectItem>
+                      <SelectItem value="normal">Normal</SelectItem>
+                      <SelectItem value="high">High</SelectItem>
+                      <SelectItem value="urgent">Urgent</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-foreground">—</p>
+                )}
               </div>
             </div>
           </div>

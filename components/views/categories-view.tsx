@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { FolderTree, Plus } from 'lucide-react';
+import { FolderTree, Pencil, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -37,12 +37,14 @@ import { toSlug } from '@/lib/format/currency';
 import {
   useCategoriesQuery,
   useCreateCategoryMutation,
+  useUpdateCategoryMutation,
 } from '@/lib/queries/admin-queries';
 import {
   categoryFormSchema,
   type CategoryFormValues,
 } from '@/lib/schemas/admin';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
+import type { Category } from '@/lib/types/admin';
 
 const COLUMNS = [
   { key: 'name', label: 'Category Name' },
@@ -51,50 +53,112 @@ const COLUMNS = [
   { key: 'template', label: 'Default Vault Format' },
   { key: 'products', label: 'Products', align: 'right' as const },
   { key: 'visibility', label: 'Storefront Visibility' },
+  { key: 'actions', label: 'Actions', align: 'right' as const },
 ];
+
+const DEFAULT_VALUES: CategoryFormValues = {
+  name: '',
+  slug: '',
+  platformName: 'Facebook',
+  description: '',
+  defaultCredentialTemplate: 'fb-2fa-5',
+  sortOrder: 0,
+  isVisible: true,
+};
+
+const VALID_TEMPLATES = new Set(['fb-standard-4', 'fb-2fa-5', 'fb-full-6']);
 
 export function CategoriesView() {
   const [search, setSearch] = React.useState('');
   const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [editingCategory, setEditingCategory] = React.useState<Category | null>(null);
 
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const { data, isPending } = useCategoriesQuery({ search });
   const createMutation = useCreateCategoryMutation();
+  const updateMutation = useUpdateCategoryMutation();
 
   const form = useForm<CategoryFormValues>({
     resolver: zodResolver(categoryFormSchema),
-    defaultValues: {
-      name: '',
-      slug: '',
-      platformName: 'Facebook',
-      description: '',
-      defaultCredentialTemplate: 'fb-2fa-5',
-      sortOrder: 0,
-      isVisible: true,
-    },
+    defaultValues: DEFAULT_VALUES,
   });
+
+  const openCreateDialog = () => {
+    setEditingCategory(null);
+    form.reset(DEFAULT_VALUES);
+    setDialogOpen(true);
+  };
+
+  const openEditDialog = (cat: Category) => {
+    setEditingCategory(cat);
+    const tpl = VALID_TEMPLATES.has(cat.defaultCredentialTemplate)
+      ? (cat.defaultCredentialTemplate as CategoryFormValues['defaultCredentialTemplate'])
+      : 'fb-2fa-5';
+    form.reset({
+      name: cat.name,
+      slug: cat.slug,
+      platformName: cat.platformName,
+      description: cat.description,
+      defaultCredentialTemplate: tpl,
+      sortOrder: cat.sortOrder,
+      isVisible: cat.isVisible,
+    });
+    setDialogOpen(true);
+  };
 
   const handleNameChange = (value: string) => {
     form.setValue('name', value, { shouldValidate: true });
-    if (!form.formState.dirtyFields.slug) {
+    if (!editingCategory && !form.formState.dirtyFields.slug) {
       form.setValue('slug', toSlug(value), { shouldValidate: false });
     }
   };
 
-  const onSubmit = async (values: CategoryFormValues) => {
-    const result = await createMutation.mutateAsync(values);
+  const handleToggleVisibility = async (cat: Category, nextVisible: boolean) => {
+    const tpl = VALID_TEMPLATES.has(cat.defaultCredentialTemplate)
+      ? (cat.defaultCredentialTemplate as CategoryFormValues['defaultCredentialTemplate'])
+      : 'fb-2fa-5';
+    const result = await updateMutation.mutateAsync({
+      categoryId: cat.id,
+      input: {
+        name: cat.name,
+        slug: cat.slug,
+        platformName: cat.platformName,
+        description: cat.description,
+        defaultCredentialTemplate: tpl,
+        sortOrder: cat.sortOrder,
+        isVisible: nextVisible,
+      },
+    });
     if (result.ok) {
-      toast.success('Category created');
-      form.reset();
-      setDialogOpen(false);
+      toast.success(nextVisible ? 'Category visible on storefront' : 'Category hidden from storefront');
+    } else if (result.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: result.message });
     } else {
-      toast.info('Category schema validated', {
-        description: result.message,
-      });
+      toast.error('Failed to update visibility', { description: result.message });
+    }
+  };
+
+  const onSubmit = async (values: CategoryFormValues) => {
+    const result = editingCategory
+      ? await updateMutation.mutateAsync({ categoryId: editingCategory.id, input: values })
+      : await createMutation.mutateAsync(values);
+    if (result.ok) {
+      toast.success(editingCategory ? 'Category updated' : 'Category created');
+      form.reset(DEFAULT_VALUES);
+      setEditingCategory(null);
+      setDialogOpen(false);
+    } else if (result.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Supabase backend not connected', { description: result.message });
+    } else {
+      toast.error(
+        editingCategory ? 'Failed to update category' : 'Failed to create category',
+        { description: result.message }
+      );
     }
   };
 
   const isConnected = data?.meta.backendStatus === 'connected';
+  const isSaving = createMutation.isPending || updateMutation.isPending;
 
   return (
     <div className="space-y-6">
@@ -102,7 +166,7 @@ export function CategoriesView() {
         title="Categories & Platforms"
         description="Data-driven taxonomy starting with Facebook-related products. Add new platforms and categories dynamically as Social Vault expands."
         actions={
-          <Button type="button" size="sm" className="h-9" onClick={() => setDialogOpen(true)}>
+          <Button type="button" size="sm" className="h-9" onClick={openCreateDialog}>
             <Plus className="h-4 w-4" />
             <span>New Category</span>
           </Button>
@@ -131,9 +195,9 @@ export function CategoriesView() {
         emptyTitle="No categories stored yet"
         emptyDescription="Create your launch Facebook categories (such as Aged Profiles, Business Managers, or Ad Assets) once Supabase PostgreSQL is connected, then expand into other platforms anytime."
         emptyAction={
-          <Button type="button" variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
+          <Button type="button" variant="outline" size="sm" onClick={openCreateDialog}>
             <Plus className="h-4 w-4" />
-            <span>{isConnected ? 'Create First Category' : 'Preview Category Form'}</span>
+            <span>Create First Category</span>
           </Button>
         }
       >
@@ -148,19 +212,48 @@ export function CategoriesView() {
             <TableCell className="text-right font-mono text-xs tabular-nums">
               {cat.productCount}
             </TableCell>
-            <TableCell className="text-xs text-foreground">
-              {cat.isVisible ? 'Visible' : 'Hidden'}
+            <TableCell>
+              <div className="flex items-center gap-2">
+                <Switch
+                  checked={cat.isVisible}
+                  disabled={updateMutation.isPending}
+                  aria-label={`Toggle storefront visibility for ${cat.name}`}
+                  onCheckedChange={(checked) => handleToggleVisibility(cat, checked)}
+                />
+                <span className="text-xs text-foreground">
+                  {cat.isVisible ? 'Visible' : 'Hidden'}
+                </span>
+              </div>
+            </TableCell>
+            <TableCell className="text-right">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2.5 text-xs"
+                onClick={() => openEditDialog(cat)}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Edit</span>
+              </Button>
             </TableCell>
           </TableRow>
         ))}
       </DataTablePanel>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          setDialogOpen(open);
+          if (!open) setEditingCategory(null);
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Create Category</DialogTitle>
+            <DialogTitle>{editingCategory ? 'Edit Category' : 'Create Category'}</DialogTitle>
             <DialogDescription>
-              Define a marketplace category and default internal credential template. Validated via Zod without persisting mock rows.
+              Define a marketplace category, storefront visibility, and default internal credential
+              template.
             </DialogDescription>
           </DialogHeader>
 
@@ -267,12 +360,19 @@ export function CategoriesView() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setDialogOpen(false)}
+                onClick={() => {
+                  setEditingCategory(null);
+                  setDialogOpen(false);
+                }}
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={createMutation.isPending}>
-                Validate Category
+              <Button type="submit" disabled={isSaving}>
+                {isSaving
+                  ? 'Saving…'
+                  : editingCategory
+                    ? 'Save Changes'
+                    : 'Create Category'}
               </Button>
             </DialogFooter>
           </form>

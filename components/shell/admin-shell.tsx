@@ -59,9 +59,13 @@ function SidebarBrand({ collapsed }: { collapsed: boolean }) {
 
 function SidebarNavContent({
   collapsed,
+  configured,
+  onSignOut,
   onNavigate,
 }: {
   collapsed: boolean;
+  configured: boolean;
+  onSignOut: () => void;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
@@ -121,7 +125,38 @@ function SidebarNavContent({
       </nav>
 
       <div className="mt-5 border-t border-sidebar-border px-2.5 pt-3">
-        {collapsed ? (
+        {configured ? (
+          collapsed ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onNavigate?.();
+                    onSignOut();
+                  }}
+                  aria-label="Sign Out"
+                  className="flex h-9 w-full cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">Sign Out</TooltipContent>
+            </Tooltip>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate?.();
+                onSignOut();
+              }}
+              className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <LogOut className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Sign Out</span>
+            </button>
+          )
+        ) : collapsed ? (
           <Tooltip>
             <TooltipTrigger asChild>
               <Link
@@ -150,11 +185,19 @@ function SidebarNavContent({
   );
 }
 
+interface OwnerSessionInfo {
+  userId: string;
+  email: string;
+  displayName: string;
+}
+
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const currentNav = getNavItemByPath(pathname);
   const configured = isSupabasePublicConfigured();
+
+  const [ownerInfo, setOwnerInfo] = React.useState<OwnerSessionInfo | null>(null);
 
   const sidebarCollapsed = useWorkspaceStore((state) => state.sidebarCollapsed);
   const toggleSidebarCollapsed = useWorkspaceStore((state) => state.toggleSidebarCollapsed);
@@ -163,6 +206,32 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const setCommandPaletteOpen = useWorkspaceStore((state) => state.setCommandPaletteOpen);
   const theme = useWorkspaceStore((state) => state.theme);
   const toggleTheme = useWorkspaceStore((state) => state.toggleTheme);
+
+  React.useEffect(() => {
+    if (!configured) return;
+    let active = true;
+    fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          payload: {
+            authenticated?: boolean;
+            owner?: OwnerSessionInfo | null;
+          } | null
+        ) => {
+          if (!active || !payload) return;
+          if (payload.authenticated && payload.owner) {
+            setOwnerInfo(payload.owner);
+          }
+        }
+      )
+      .catch(() => {
+        // Silent — middleware and API routes enforce auth independently
+      });
+    return () => {
+      active = false;
+    };
+  }, [configured]);
 
   const handleSignOut = async () => {
     try {
@@ -186,7 +255,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       >
         <SidebarBrand collapsed={sidebarCollapsed} />
         <div className="flex-1 overflow-hidden">
-          <SidebarNavContent collapsed={sidebarCollapsed} />
+          <SidebarNavContent
+            collapsed={sidebarCollapsed}
+            configured={configured}
+            onSignOut={handleSignOut}
+          />
         </div>
       </aside>
 
@@ -198,6 +271,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <div className="h-[calc(100vh-3.5rem)] overflow-hidden">
             <SidebarNavContent
               collapsed={false}
+              configured={configured}
+              onSignOut={handleSignOut}
               onNavigate={() => setMobileNavOpen(false)}
             />
           </div>
@@ -294,21 +369,23 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent text-accent-foreground">
                     <User className="h-3 w-3" />
                   </span>
-                  <span className="hidden sm:inline text-xs font-medium text-foreground">
-                    Owner
+                  <span className="hidden sm:inline max-w-[120px] truncate text-xs font-medium text-foreground">
+                    {ownerInfo?.displayName || 'Owner'}
                   </span>
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuContent align="end" className="w-60">
                 <DropdownMenuLabel>
                   <div className="flex flex-col gap-0.5">
-                    <span className="text-xs font-semibold text-foreground">
-                      Owner / Super Admin
+                    <span className="text-xs font-semibold text-foreground truncate">
+                      {ownerInfo?.displayName || 'Owner / Super Admin'}
                     </span>
-                    <span className="text-[11px] font-normal text-muted-foreground">
-                      {configured
-                        ? 'Single-owner governance · Live Auth'
-                        : 'Single-owner governance · Auth pending'}
+                    <span className="text-[11px] font-normal text-muted-foreground truncate">
+                      {ownerInfo?.email
+                        ? ownerInfo.email
+                        : configured
+                          ? 'Single-owner governance · Live Auth'
+                          : 'Single-owner governance · Auth pending'}
                     </span>
                   </div>
                 </DropdownMenuLabel>

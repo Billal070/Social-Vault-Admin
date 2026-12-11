@@ -6,6 +6,7 @@ import {
   Coins,
   KeyRound,
   Package,
+  RefreshCw,
   Scale,
   ShieldCheck,
 } from 'lucide-react';
@@ -20,34 +21,6 @@ import { formatUsdCents } from '@/lib/format/currency';
 import { useOverviewQuery } from '@/lib/queries/admin-queries';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 
-const INTEGRATION_MODULES = [
-  {
-    name: 'Supabase Auth (Single Owner)',
-    scope: 'Owner session guard and protected admin routes',
-    state: 'Awaiting backend',
-  },
-  {
-    name: 'PostgreSQL Catalog & Orders (USD)',
-    scope: 'Facebook-first listings, extensible categories, and order records',
-    state: 'Adapter ready',
-  },
-  {
-    name: 'Encrypted Credential Vault',
-    scope: 'Server-encrypted secrets, protected reveal/export, and audit trail',
-    state: 'Adapter ready',
-  },
-  {
-    name: 'Manual Crypto Deposit Verification',
-    scope: 'On-chain tx hash review and atomic USD wallet crediting',
-    state: 'Adapter ready',
-  },
-  {
-    name: 'Google Sheets & Private Delivery Storage',
-    scope: 'Internal inventory sync and private authorized delivery files',
-    state: 'Planned binding',
-  },
-] as const;
-
 export function OverviewView() {
   const { data, isPending } = useOverviewQuery();
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
@@ -58,7 +31,7 @@ export function OverviewView() {
     {
       label: 'Gross Revenue (USD)',
       value: formatUsdCents(data?.grossRevenueUsdCents),
-      context: isConnected ? 'Verified order volume (USD)' : 'Awaiting Supabase orders ledger',
+      context: isConnected ? 'Verified order volume (USD)' : 'Connect Supabase to load orders',
     },
     {
       label: 'Pending Crypto Deposits',
@@ -140,9 +113,11 @@ export function OverviewView() {
         secondary: new Date(log.createdAt).toLocaleDateString(),
       })),
       emptyText:
-        'Audit logging activates with Supabase. Vault reveals, deposit approvals, and settings updates will stream here.',
+        'No recent audit events recorded. Vault reveals, deposit approvals, and settings updates will stream here.',
     },
   ];
+
+  const pendingJobsCount = data?.pendingFulfillmentJobsCount;
 
   return (
     <div className="space-y-6">
@@ -224,42 +199,50 @@ export function OverviewView() {
       </section>
 
       <section
-        aria-label="Backend Integration Readiness"
-        className="rounded-xl border border-border bg-card"
+        aria-label="Fulfillment Outbox and Vault Operations"
+        className="rounded-xl border border-border bg-card p-5"
       >
-        <div className="flex flex-col gap-1 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-foreground">
-              Backend Service Binding Status
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Frontend UI components read and mutate strictly through the typed AdminDataRepository
-              interface.
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 text-primary shrink-0" />
+              <h2 className="text-sm font-semibold text-foreground">
+                Fulfillment Outbox &amp; Vault Operations
+              </h2>
+            </div>
+            <p className="text-xs text-muted-foreground max-w-2xl">
+              {loading
+                ? 'Checking durable fulfillment queue status…'
+                : isConnected
+                  ? pendingJobsCount && pendingJobsCount > 0
+                    ? `${pendingJobsCount} fulfillment job${pendingJobsCount === 1 ? '' : 's'} currently pending or retrying XLSX generation. Run a manual sweep from Orders & Fulfillment.`
+                    : 'All queued order and replacement fulfillment jobs are up to date.'
+                  : 'Connect your Supabase environment to monitor live fulfillment outbox jobs and encrypted vault operations.'}
             </p>
           </div>
-          <Button asChild variant="outline" size="sm" className="h-8 self-start sm:self-auto">
-            <Link href="/vault">
-              <KeyRound className="h-3.5 w-3.5" />
-              <span>Open Credential Vault</span>
-            </Link>
-          </Button>
-        </div>
 
-        <div className="divide-y divide-border">
-          {INTEGRATION_MODULES.map((item) => (
-            <div
-              key={item.name}
-              className="flex flex-col gap-1 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">{item.name}</p>
-                <p className="text-xs text-muted-foreground">{item.scope}</p>
-              </div>
-              <span className="font-mono text-xs text-muted-foreground whitespace-nowrap shrink-0">
-                {isConnected ? 'Active' : item.state}
-              </span>
-            </div>
-          ))}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="rounded-md border border-border bg-muted/50 px-2.5 py-1 font-mono text-xs tabular-nums text-foreground">
+              Pending Jobs:{' '}
+              {loading
+                ? '…'
+                : pendingJobsCount !== null && pendingJobsCount !== undefined
+                  ? String(pendingJobsCount)
+                  : '—'}
+            </span>
+            <Button asChild variant="outline" size="sm" className="h-8">
+              <Link href="/orders">
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Orders &amp; Fulfillment</span>
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm" className="h-8">
+              <Link href="/vault">
+                <KeyRound className="h-3.5 w-3.5" />
+                <span>Credential Vault</span>
+              </Link>
+            </Button>
+          </div>
         </div>
       </section>
     </div>

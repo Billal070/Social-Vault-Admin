@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { categoryFormSchema } from '@/lib/schemas/admin';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 
@@ -14,7 +14,9 @@ export async function GET(req: NextRequest) {
   const service = createSupabaseServiceClient();
   let query = service
     .from('categories')
-    .select('id, name, slug, platform_name, description, default_credential_template, sort_order, is_visible, created_at, products(id)')
+    .select(
+      'id, name, slug, platform_name, description, default_credential_template, sort_order, is_visible, created_at, products(id)'
+    )
     .order('sort_order', { ascending: true })
     .order('name', { ascending: true });
 
@@ -24,7 +26,10 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await query;
   if (error) {
-    return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   let items = (data ?? []).map((row) => ({
@@ -49,11 +54,14 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({
-    items,
-    totalCount: items.length,
-    meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
-  });
+  return NextResponse.json(
+    {
+      items,
+      totalCount: items.length,
+      meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -68,7 +76,7 @@ export async function POST(req: NextRequest) {
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Invalid category data.',
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -91,7 +99,7 @@ export async function POST(req: NextRequest) {
   if (error || !data) {
     return NextResponse.json(
       { error: 'DB_ERROR', message: error?.message ?? 'Failed to create category.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -121,6 +129,6 @@ export async function POST(req: NextRequest) {
         createdAt: data.created_at,
       },
     },
-    { status: 201 }
+    { status: 201, headers: NO_STORE_HEADERS }
   );
 }

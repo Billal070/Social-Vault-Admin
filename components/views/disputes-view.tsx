@@ -51,9 +51,9 @@ export function DisputesView() {
   const [search, setSearch] = React.useState('');
   const [status, setStatus] = React.useState<DisputeStatus | 'all'>('all');
   const [activeDispute, setActiveDispute] = React.useState<Dispute | null>(null);
-  const [resolutionAction, setResolutionAction] = React.useState<'replace' | 'refund' | 'close'>(
-    'replace'
-  );
+  const [resolutionAction, setResolutionAction] = React.useState<
+    'under_review' | 'replace' | 'refund' | 'close'
+  >('replace');
   const [resolutionNote, setResolutionNote] = React.useState('');
   const [refundUsd, setRefundUsd] = React.useState('');
 
@@ -84,8 +84,14 @@ export function DisputesView() {
     });
 
     if (res.ok) {
-      toast.success('Dispute resolution recorded');
+      toast.success(
+        resolutionAction === 'under_review'
+          ? 'Dispute marked under review'
+          : 'Dispute resolution recorded'
+      );
       setActiveDispute(null);
+    } else if (res.code === 'BACKEND_NOT_CONNECTED') {
+      toast.info('Backend not connected', { description: res.message });
     } else {
       toast.error('Dispute resolution failed', { description: res.message });
     }
@@ -166,14 +172,14 @@ export function DisputesView() {
           <DialogHeader>
             <DialogTitle>Resolve Dispute · {activeDispute?.orderReference}</DialogTitle>
             <DialogDescription>
-              Allocate a FIFO replacement credential (generating a new delivery file version), issue
-              a USD wallet credit, or close the claim.
+              Mark a claim under review, allocate a FIFO replacement credential (generating a new
+              delivery file version), issue a USD wallet credit, or close the claim.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-2">
-              {(['replace', 'refund', 'close'] as const).map((mode) => (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {(['under_review', 'replace', 'refund', 'close'] as const).map((mode) => (
                 <Button
                   key={mode}
                   type="button"
@@ -181,11 +187,13 @@ export function DisputesView() {
                   size="sm"
                   onClick={() => setResolutionAction(mode)}
                 >
-                  {mode === 'replace'
-                    ? 'FIFO Replace'
-                    : mode === 'refund'
-                      ? 'USD Refund'
-                      : 'Close Claim'}
+                  {mode === 'under_review'
+                    ? 'Under Review'
+                    : mode === 'replace'
+                      ? 'FIFO Replace'
+                      : mode === 'refund'
+                        ? 'USD Refund'
+                        : 'Close Claim'}
                 </Button>
               ))}
             </div>

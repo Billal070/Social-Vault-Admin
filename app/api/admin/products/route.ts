@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { productFormSchema } from '@/lib/schemas/admin';
 import { parseUsdToCents, toSlug } from '@/lib/format/currency';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 
@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   if (productsRes.error) {
     return NextResponse.json(
       { error: 'DB_ERROR', message: productsRes.error.message },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -77,11 +77,14 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({
-    items,
-    totalCount: items.length,
-    meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
-  });
+  return NextResponse.json(
+    {
+      items,
+      totalCount: items.length,
+      meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -96,7 +99,7 @@ export async function POST(req: NextRequest) {
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Invalid product data.',
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -105,24 +108,40 @@ export async function POST(req: NextRequest) {
   if (!priceUsdCents || priceUsdCents <= 0) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'Product price must be greater than $0.00 USD.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
   const service = createSupabaseServiceClient();
 
-  // Resolve existing category by name/slug or create it cleanly under the specified platform
+  // Resolve existing category using strictly parameterized filters (never interpolating into .or())
   const catSlug = toSlug(v.categoryName);
-  let categoryId: string;
-  const { data: existingCat } = await service
-    .from('categories')
-    .select('id')
-    .or(`slug.eq.${catSlug},name.ilike.${v.categoryName}`)
-    .maybeSingle();
+  let categoryId: string | null = null;
 
-  if (existingCat?.id) {
-    categoryId = existingCat.id as string;
-  } else {
+  if (catSlug) {
+    const { data: bySlug } = await service
+      .from('categories')
+      .select('id')
+      .eq('slug', catSlug)
+      .maybeSingle();
+    if (bySlug?.id) {
+      categoryId = bySlug.id as string;
+    }
+  }
+
+  if (!categoryId) {
+    const { data: byName } = await service
+      .from('categories')
+      .select('id')
+      .ilike('name', v.categoryName)
+      .limit(1)
+      .maybeSingle();
+    if (byName?.id) {
+      categoryId = byName.id as string;
+    }
+  }
+
+  if (!categoryId) {
     const { data: createdCat, error: catErr } = await service
       .from('categories')
       .insert({
@@ -139,7 +158,7 @@ export async function POST(req: NextRequest) {
     if (catErr || !createdCat?.id) {
       return NextResponse.json(
         { error: 'DB_ERROR', message: catErr?.message ?? 'Failed to resolve category.' },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
     categoryId = createdCat.id as string;
@@ -164,15 +183,21 @@ export async function POST(req: NextRequest) {
   if (prodErr || !product) {
     return NextResponse.json(
       { error: 'DB_ERROR', message: prodErr?.message ?? 'Failed to create product.' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
   // Keep internal fulfillment notes isolated in Owner-only product_internal_configs
-  await service.from('product_internal_configs').upsert({
+  const { error: cfgErr } = await service.from('product_internal_configs').upsert({
     product_id: product.id,
     internal_fulfillment_note: v.internalFulfillmentNote ?? '',
   });
+  if (cfgErr) {
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: cfgErr.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
 
   await writeAuditLog({
     actorUserId: auth.owner.userId,
@@ -204,6 +229,6 @@ export async function POST(req: NextRequest) {
         updatedAt: product.updated_at,
       },
     },
-    { status: 201 }
+    { status: 201, headers: NO_STORE_HEADERS }
   );
 }

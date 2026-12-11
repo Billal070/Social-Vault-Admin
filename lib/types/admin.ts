@@ -92,12 +92,22 @@ export interface VaultSecretPayload {
   auditLogId: string;
 }
 
+export interface VaultExportPayload {
+  auditLogId: string;
+  exportedCount: number;
+  content: string;
+}
+
 export interface InventorySyncSource {
   id: string;
   label: string;
   spreadsheetRef: string;
   sheetTabName: string;
+  targetProductId: string;
+  targetProductTitle: string;
   targetCategoryName: string;
+  isEnabled: boolean;
+  lastError: string | null;
   lastSyncedAt: string | null;
   status: 'unconfigured' | 'idle' | 'syncing' | 'error';
 }
@@ -165,9 +175,21 @@ export interface CryptoDepositRequest {
   txHash: string;
   destinationAddress: string;
   expectedUsdCents: number;
+  approvedUsdCents?: number | null;
   status: CryptoDepositStatus;
   submittedAt: string;
   ownerReviewNote: string | null;
+}
+
+export interface CryptoDepositSummaryMetrics {
+  pendingCount: number;
+  pendingVolumeUsdCents: number;
+  approvedCount: number;
+  approvedVolumeUsdCents: number;
+}
+
+export interface CryptoDepositsResult extends PaginatedResult<CryptoDepositRequest> {
+  summary: CryptoDepositSummaryMetrics | null;
 }
 
 export type WalletTransactionType =
@@ -270,6 +292,7 @@ export interface DashboardOverviewSummary {
   pendingCryptoDepositsCount: number | null;
   availableVaultUnitsCount: number | null;
   openDisputesAndTicketsCount: number | null;
+  pendingFulfillmentJobsCount: number | null;
   pendingDeposits: CryptoDepositRequest[];
   openDisputes: Dispute[];
   lowStockProducts: Product[];

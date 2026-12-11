@@ -4,8 +4,9 @@ import type {
   AuditLog,
   Category,
   Coupon,
-  CryptoDepositRequest,
+  CouponStatus,
   CryptoDepositStatus,
+  CryptoDepositsResult,
   Customer,
   CustomerStanding,
   DashboardOverviewSummary,
@@ -22,6 +23,7 @@ import type {
   SupportTicket,
   TicketPriority,
   TicketStatus,
+  VaultExportPayload,
   VaultItemStatus,
   VaultItemSummary,
   VaultSecretPayload,
@@ -32,8 +34,10 @@ import type {
   AnnouncementFormValues,
   CategoryFormValues,
   CouponFormValues,
+  InventorySyncSourceFormValues,
   PlatformSettingsFormValues,
   ProductFormValues,
+  SupportTicketUpdateValues,
   WalletAdjustmentFormValues,
 } from '@/lib/schemas/admin';
 
@@ -106,7 +110,7 @@ export interface CryptoDepositReviewInput {
 
 export interface DisputeResolutionInput {
   disputeId: string;
-  action: 'replace' | 'refund' | 'close';
+  action: 'replace' | 'refund' | 'close' | 'under_review';
   resolutionNote: string;
   refundUsd?: string;
 }
@@ -137,8 +141,10 @@ export interface AdminDataRepository {
   getOverview(): Promise<DashboardOverviewSummary>;
   listProducts(filters: ProductFilterParams): Promise<PaginatedResult<Product>>;
   createProduct(input: ProductFormValues): Promise<MutationOutcome<Product>>;
+  updateProduct(productId: string, input: ProductFormValues): Promise<MutationOutcome<Product>>;
   listCategories(filters: CategoryFilterParams): Promise<PaginatedResult<Category>>;
   createCategory(input: CategoryFormValues): Promise<MutationOutcome<Category>>;
+  updateCategory(categoryId: string, input: CategoryFormValues): Promise<MutationOutcome<Category>>;
   listVaultItems(filters: VaultFilterParams): Promise<PaginatedResult<VaultItemSummary>>;
   importVaultBatch(
     input: VaultBatchImportInput
@@ -147,10 +153,25 @@ export interface AdminDataRepository {
     vaultItemId: string,
     reason: string
   ): Promise<MutationOutcome<VaultSecretPayload>>;
+  exportVaultItems(
+    vaultItemIds: string[],
+    reason: string
+  ): Promise<MutationOutcome<VaultExportPayload>>;
+  updateVaultItemStatus(
+    vaultItemId: string,
+    status: 'available' | 'quarantined'
+  ): Promise<MutationOutcome<{ id: string; status: 'available' | 'quarantined' }>>;
   rotateVaultKeys(): Promise<
     MutationOutcome<{ activeKeyVersion: number; rotatedCount: number; remainingOldVersionCount: number }>
   >;
   listInventorySyncSources(): Promise<PaginatedResult<InventorySyncSource>>;
+  createInventorySyncSource(
+    input: InventorySyncSourceFormValues
+  ): Promise<MutationOutcome<InventorySyncSource>>;
+  toggleInventorySyncSource(
+    syncSourceId: string,
+    isEnabled: boolean
+  ): Promise<MutationOutcome<{ id: string; isEnabled: boolean }>>;
   triggerGoogleSheetSync(
     syncSourceId: string
   ): Promise<MutationOutcome<{ runId: string; scanned: number; imported: number; skipped: number; failed: number }>>;
@@ -168,7 +189,7 @@ export interface AdminDataRepository {
   ): Promise<MutationOutcome<{ id: string; standing: CustomerStanding }>>;
   listCryptoDeposits(
     filters: CryptoDepositFilterParams
-  ): Promise<PaginatedResult<CryptoDepositRequest>>;
+  ): Promise<CryptoDepositsResult>;
   reviewCryptoDeposit(input: CryptoDepositReviewInput): Promise<MutationOutcome<unknown>>;
   listWalletTransactions(
     filters: WalletTxFilterParams
@@ -183,10 +204,22 @@ export interface AdminDataRepository {
     body: string,
     nextStatus?: TicketStatus
   ): Promise<MutationOutcome<unknown>>;
+  updateSupportTicket(
+    ticketId: string,
+    input: SupportTicketUpdateValues
+  ): Promise<MutationOutcome<{ id: string; status: TicketStatus; priority: TicketPriority }>>;
   listCoupons(): Promise<PaginatedResult<Coupon>>;
   createCoupon(input: CouponFormValues): Promise<MutationOutcome<Coupon>>;
+  updateCouponStatus(
+    couponId: string,
+    status: CouponStatus
+  ): Promise<MutationOutcome<{ id: string; status: CouponStatus }>>;
   listAnnouncements(): Promise<PaginatedResult<Announcement>>;
   createAnnouncement(input: AnnouncementFormValues): Promise<MutationOutcome<Announcement>>;
+  updateAnnouncementPublished(
+    announcementId: string,
+    isPublished: boolean
+  ): Promise<MutationOutcome<{ id: string; isPublished: boolean }>>;
   listAuditLogs(filters: AuditFilterParams): Promise<PaginatedResult<AuditLog>>;
   getPlatformSettings(): Promise<{
     settings: PlatformSettings;

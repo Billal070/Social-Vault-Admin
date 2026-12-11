@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireOwnerSession } from '@/lib/server/auth';
+import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp } from '@/lib/server/audit';
 import { syncGoogleSheetSource } from '@/lib/server/google-sheets';
@@ -17,12 +17,15 @@ export async function GET(req: NextRequest) {
   const { data, error } = await service
     .from('inventory_sync_sources')
     .select(
-      'id, label, spreadsheet_id, sheet_tab_name, status, last_synced_at, products!inner(title, categories!inner(name))'
+      'id, label, spreadsheet_id, sheet_tab_name, target_product_id, is_enabled, status, last_synced_at, last_error, products!inner(title, categories!inner(name))'
     )
     .order('created_at', { ascending: false });
 
   if (error) {
-    return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   const items = (data ?? []).map((row) => {
@@ -38,17 +41,24 @@ export async function GET(req: NextRequest) {
       label: row.label as string,
       spreadsheetRef: row.spreadsheet_id as string,
       sheetTabName: row.sheet_tab_name as string,
+      targetProductId: row.target_product_id as string,
+      targetProductTitle: (prod as { title?: string } | null)?.title ?? 'Product',
       targetCategoryName: cat?.name ?? 'Catalog',
+      isEnabled: Boolean(row.is_enabled),
       lastSyncedAt: (row.last_synced_at as string | null) ?? null,
+      lastError: (row.last_error as string | null) ?? null,
       status: row.status as 'unconfigured' | 'idle' | 'syncing' | 'error',
     };
   });
 
-  return NextResponse.json({
-    items,
-    totalCount: items.length,
-    meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
-  });
+  return NextResponse.json(
+    {
+      items,
+      totalCount: items.length,
+      meta: { backendStatus: 'connected', fetchedAt: new Date().toISOString() },
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -63,7 +73,31 @@ export async function POST(req: NextRequest) {
         error: 'VALIDATION_ERROR',
         message: parsed.error.issues[0]?.message ?? 'Invalid sync source request.',
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const service = createSupabaseServiceClient();
+  const { data: sourceCheck } = await service
+    .from('inventory_sync_sources')
+    .select('id, is_enabled')
+    .eq('id', parsed.data.syncSourceId)
+    .maybeSingle();
+
+  if (!sourceCheck) {
+    return NextResponse.json(
+      { error: 'NOT_FOUND', message: 'Google Sheets sync source not found.' },
+      { status: 404, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (!sourceCheck.is_enabled) {
+    return NextResponse.json(
+      {
+        error: 'SOURCE_DISABLED',
+        message: 'Enable this sync source before triggering a Google Sheets import.',
+      },
+      { status: 409, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -73,14 +107,14 @@ export async function POST(req: NextRequest) {
       auth.owner.userId,
       extractRequestIp(req)
     );
-    return NextResponse.json({ ok: true, data: result });
+    return NextResponse.json({ ok: true, data: result }, { headers: NO_STORE_HEADERS });
   } catch (err) {
     return NextResponse.json(
       {
         error: 'SHEETS_SYNC_FAILED',
         message: err instanceof Error ? err.message : 'Google Sheets sync failed.',
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }
