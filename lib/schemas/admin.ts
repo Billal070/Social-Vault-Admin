@@ -163,7 +163,7 @@ export type PlatformSettingsFormValues = z.infer<typeof platformSettingsSchema>;
 
 export const ownerSignInPreviewSchema = z.object({
   email: z.string().trim().email('Enter a valid Owner email address.'),
-  password: z.string().min(8, 'Password must be at least 8 characters.'),
+  password: z.string().min(6, 'Password must be at least 6 characters.'),
 });
 
 export type OwnerSignInPreviewValues = z.infer<typeof ownerSignInPreviewSchema>;
