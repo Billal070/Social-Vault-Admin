@@ -17,6 +17,14 @@ Copy and execute each file sequentially in the Supabase Dashboard **SQL Editor**
 5. `005_orders_allocations_outbox_and_ledger.sql` — Creates `orders` (`UNIQUE (id, user_id)`), `order_items`, row-locked 1:1 `order_item_allocations`, `private_delivery_files` (composite FK to `orders(id, user_id)`), durable `fulfillment_jobs` outbox, `internal_request_nonces`, `crypto_deposit_requests` (normalized `(network, tx_hash)` unique index across all statuses), immutable `wallet_transactions`, `disputes`, `support_tickets`, `coupons`, `announcements`, and immutable `audit_logs`.
 6. `006_rls_policies_storage_rls_and_safe_reads.sql` — Enables RLS across every table, enforces **zero** client policies on `vault_item_secrets`, `fulfillment_jobs`, and `internal_request_nonces`, adds Storage RLS on `storage.objects`, and exposes safe public stock/storefront read RPCs.
 7. `007_atomic_checkout_outbox_and_admin_rpcs.sql` — Installs atomic `checkout_create_order()`, crypto deposit review RPCs, dispute replacement/refund RPCs, post-HMAC `consume_internal_request_nonce()`, lease-based outbox claiming/finalization RPCs, and Owner dashboard metrics.
+8. `008_explicit_table_grants.sql` — Explicit least-privilege table and sequence grants for `service_role`, plus the minimal `authenticated` read needed by the Admin middleware.
+9. `009_market_rates.sql` — Owner-controlled USDT/USD market rate, safe effective-rate RPC, and immutable deposit rate snapshots.
+10. `013_rate_refresh_hmac.sql` — HMAC-signed `pg_cron` → `pg_net` rate-refresh plumbing and replay protection. Requires `pg_cron` and `pg_net`.
+11. `014_buyer_privileges_and_grant_hardening.sql` — Removes unused `PUBLIC`/`anon`/`authenticated` table privileges and grants only the minimum Buyer permissions required by existing RLS policies.
+
+Versions `010`–`012` are reserved for pending storefront, crypto-channel, and Buyer safe-read work. Do not renumber existing files.
+
+> Migration history note: the Production project was originally provisioned manually. Its `supabase_migrations.schema_migrations` history was reconciled against the verified schema; never run `supabase db push` without comparing history first.
 
 ---
 
