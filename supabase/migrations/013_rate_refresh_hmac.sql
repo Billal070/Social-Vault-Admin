@@ -76,14 +76,13 @@ REVOKE ALL ON FUNCTION private.get_rate_refresh_hmac_config() FROM PUBLIC;
 -- ----------------------------------------------------------------------------
 -- Signer: enqueue one HMAC-signed request into pg_net
 -- ----------------------------------------------------------------------------
--- The controlled search_path lets pgcrypto resolve whether it lives in the
--- `extensions` schema (Supabase default) or `public`. All project objects are
--- schema-qualified.
+-- pgcrypto is installed in the `extensions` schema on Supabase. Schema-qualify
+-- its functions explicitly and keep an empty search_path.
 CREATE OR REPLACE FUNCTION private.enqueue_rate_refresh()
 RETURNS bigint
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = 'pg_catalog, extensions, public'
+SET search_path = ''
 AS $$
 DECLARE
   v_project_url text;
@@ -110,10 +109,10 @@ BEGIN
   END IF;
 
   v_timestamp := extract(epoch FROM pg_catalog.clock_timestamp())::bigint;
-  v_nonce := pg_catalog.encode(gen_random_bytes(16), 'hex');
+  v_nonce := pg_catalog.encode(extensions.gen_random_bytes(16), 'hex');
   v_message := v_timestamp::text || '.' || v_nonce || '.' || v_body;
   v_signature := pg_catalog.encode(
-    hmac(
+    extensions.hmac(
       pg_catalog.convert_to(v_message, 'UTF8'),
       pg_catalog.convert_to(v_secret, 'UTF8'),
       'sha256'

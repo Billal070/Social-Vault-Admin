@@ -1,6 +1,7 @@
 # Rate Refresh Runbook (HMAC, pg_cron → pg_net → Edge Function)
 
-Status: implementation-ready. Nothing in this runbook has been applied to Production.
+Status: implemented in the repository. Production enablement is an Owner-approved
+operational step; this document contains no secret values.
 
 ## Components
 
@@ -57,6 +58,18 @@ Never paste real secret values into this repository, chat, logs, or migrations.
 Emergency rotation: replace the JSON with only the new key and set it active immediately.
 
 ## Scheduling (requires separate approval)
+
+Enable the extensions (Owner-approved step):
+
+```sql
+create extension if not exists pg_cron with schema pg_catalog;
+grant usage on schema cron to postgres;
+grant all privileges on all tables in schema cron to postgres;
+create extension if not exists pg_net with schema extensions;
+```
+
+`pgcrypto` is installed in the `extensions` schema on Supabase, so the signer
+schema-qualifies `extensions.hmac` and `extensions.gen_random_bytes`.
 
 Do not run these until the Edge Function is deployed and one manual invocation passes.
 
