@@ -1,6 +1,7 @@
 node_modules/
 .next/
 coverage/
+supabase/.temp/
 .DS_Store
 *.log
 .env*

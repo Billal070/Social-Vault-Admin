@@ -1,0 +1,7 @@
+project_id = "social-vault"
+
+# Service-to-service function called by pg_cron -> pg_net.
+# The platform JWT check is disabled for THIS function only; the handler MUST
+# verify the HMAC signature before any privileged operation.
+[functions.refresh-market-rate]
+verify_jwt = false
