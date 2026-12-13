@@ -34,20 +34,20 @@ import { DEFAULT_UNCONFIGURED_SETTINGS } from '@/lib/services/unconfigured-adapt
 
 const READINESS_CHECKS = [
   {
-    title: 'Supabase Project & Environment Variables',
-    detail: 'NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, and server-only SUPABASE_SERVICE_ROLE_KEY',
+    title: 'Secure Payments',
+    detail: 'Protected USD wallet balances and checkout.',
   },
   {
-    title: 'Single-Owner Authentication & RLS',
-    detail: 'Owner-only Row Level Security policies and Next.js server session verification',
+    title: 'Account Security',
+    detail: 'Owner-only access and protected customer accounts.',
   },
   {
-    title: 'Manual Crypto Deposit Verification',
-    detail: 'Atomic PostgreSQL approval transactions updating buyer USD wallet ledgers',
+    title: 'Deposit Review',
+    detail: 'Manual review before customer deposits are credited.',
   },
   {
-    title: 'Google Sheets Inventory & Private Delivery Storage',
-    detail: 'Internal-only sheet sync service and private signed-URL delivery bucket',
+    title: 'Order Delivery',
+    detail: 'Private download links for purchased digital files.',
   },
 ] as const;
 
@@ -109,9 +109,9 @@ export function SettingsView() {
   const onSubmit = async (values: PlatformSettingsFormValues) => {
     const result = await saveMutation.mutateAsync(values);
     if (result.ok) {
-      toast.success('Platform settings saved to Supabase');
+      toast.success('Platform settings saved');
     } else if (result.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Backend not connected', {
+      toast.info('Live data is unavailable', {
         description: result.message,
       });
     } else {
@@ -145,8 +145,8 @@ export function SettingsView() {
         connected={isConnected}
         text={
           isConnected
-            ? 'Connected to Supabase platform_settings table. Changes are audit-logged on save.'
-            : 'Supabase environment variables are not configured in this preview. Set server credentials to read and persist platform_settings.'
+            ? 'Changes are saved securely and recorded in the audit trail.'
+            : 'Live settings are loading or temporarily unavailable.'
         }
       />
 
@@ -157,7 +157,7 @@ export function SettingsView() {
             <TabsTrigger value="crypto">Crypto Deposits</TabsTrigger>
             <TabsTrigger value="delivery">Sheets & Delivery</TabsTrigger>
             <TabsTrigger value="owner">Owner Security</TabsTrigger>
-            <TabsTrigger value="readiness">Backend Readiness</TabsTrigger>
+            <TabsTrigger value="readiness">Service Status</TabsTrigger>
           </TabsList>
 
           {/* General Tab */}
@@ -390,7 +390,7 @@ export function SettingsView() {
                     </Label>
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Not required at launch. Kept extensible so the Owner can optionally enable TOTP 2FA once Supabase Auth MFA is connected.
+                    Not required at launch. Optional additional protection for Owner sign-in.
                   </p>
                 </div>
                 <Switch
@@ -410,15 +410,14 @@ export function SettingsView() {
               <div className="border-b border-border px-5 py-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-sm font-semibold text-foreground">
-                    Supabase PostgreSQL Backend Architecture
+                    Marketplace Services
                   </h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Migrations 001–007, Owner-only API routes, Google Sheets sync, and private
-                    Storage delivery signing are wired server-side.
+                    Core services powering Social Vault.
                   </p>
                 </div>
                 <span className="font-mono text-xs text-muted-foreground whitespace-nowrap shrink-0">
-                  {isConnected ? 'Runtime: Connected' : 'Runtime: Env Required'}
+                  {isConnected ? 'Runtime: Operational' : 'Runtime: Limited'}
                 </span>
               </div>
               <div className="divide-y divide-border">

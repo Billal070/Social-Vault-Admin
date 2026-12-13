@@ -74,7 +74,7 @@ export function AuditView() {
         isEmpty={!data || data.items.length === 0}
         emptyIcon={ShieldCheck}
         emptyTitle="No security audit records loaded yet"
-        emptyDescription="Every protected private delivery action, manual crypto deposit verification, Google Sheets sync event, and Owner session event will stream here once Supabase PostgreSQL is connected."
+        emptyDescription="Private delivery actions, crypto deposit reviews, inventory sync events, and Owner session events will appear here."
       >
         {data?.items.map((log) => (
           <TableRow key={log.id}>

@@ -112,7 +112,7 @@ export function PromotionsView() {
       couponForm.reset();
       setCouponOpen(false);
     } else if (result.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Supabase backend not connected', { description: result.message });
+      toast.info('Live data is unavailable', { description: result.message });
     } else {
       toast.error('Failed to create coupon', { description: result.message });
     }
@@ -124,7 +124,7 @@ export function PromotionsView() {
     if (result.ok) {
       toast.success(nextStatus === 'active' ? 'Coupon activated' : 'Coupon disabled');
     } else if (result.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Supabase backend not connected', { description: result.message });
+      toast.info('Live data is unavailable', { description: result.message });
     } else {
       toast.error('Failed to update coupon status', { description: result.message });
     }
@@ -137,7 +137,7 @@ export function PromotionsView() {
       announcementForm.reset();
       setAnnouncementOpen(false);
     } else if (result.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Supabase backend not connected', { description: result.message });
+      toast.info('Live data is unavailable', { description: result.message });
     } else {
       toast.error('Failed to save announcement', { description: result.message });
     }
@@ -150,7 +150,7 @@ export function PromotionsView() {
         isPublished ? 'Announcement published to storefront' : 'Announcement unpublished'
       );
     } else if (result.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Supabase backend not connected', { description: result.message });
+      toast.info('Live data is unavailable', { description: result.message });
     } else {
       toast.error('Failed to update announcement', { description: result.message });
     }
@@ -206,7 +206,7 @@ export function PromotionsView() {
             isEmpty={!couponsQuery.data || couponsQuery.data.items.length === 0}
             emptyIcon={Tag}
             emptyTitle="No coupon codes configured yet"
-            emptyDescription="Percentage or fixed USD discount codes with minimum spend and redemption limits will appear here once Supabase PostgreSQL is connected."
+            emptyDescription="Discount codes with minimum spend and redemption limits will appear here."
             emptyAction={
               <Button
                 type="button"

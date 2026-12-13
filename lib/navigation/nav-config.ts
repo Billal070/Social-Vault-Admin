@@ -35,7 +35,7 @@ export const ADMIN_NAV_SECTIONS: NavSectionConfig[] = [
         href: '/',
         icon: LayoutDashboard,
         section: 'Overview',
-        description: 'Executive summary, operational queues, and backend readiness',
+        description: 'Executive summary and operational queues',
       },
     ],
   },

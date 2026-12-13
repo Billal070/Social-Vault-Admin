@@ -124,7 +124,7 @@ export function WalletsView() {
       form.reset();
       setAdjustmentOpen(false);
     } else if (result.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Backend not connected', {
+      toast.info('Live data is unavailable', {
         description: result.message,
       });
     } else {
@@ -322,7 +322,7 @@ export function WalletsView() {
             isEmpty={!ledgerQuery.data || ledgerQuery.data.items.length === 0}
             emptyIcon={Wallet}
             emptyTitle="No USD wallet transactions loaded"
-            emptyDescription="Approved crypto credits, order debits, dispute refunds, and Owner balance adjustments will populate this immutable ledger once connected to Supabase."
+            emptyDescription="Approved crypto credits, order debits, dispute refunds, and Owner balance adjustments will appear in this ledger."
           >
             {ledgerQuery.data?.items.map((tx) => (
               <TableRow key={tx.id}>

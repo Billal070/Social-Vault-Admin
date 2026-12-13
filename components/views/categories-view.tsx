@@ -132,7 +132,7 @@ export function CategoriesView() {
     if (result.ok) {
       toast.success(nextVisible ? 'Category visible on storefront' : 'Category hidden from storefront');
     } else if (result.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Supabase backend not connected', { description: result.message });
+      toast.info('Live data is unavailable', { description: result.message });
     } else {
       toast.error('Failed to update visibility', { description: result.message });
     }
@@ -148,7 +148,7 @@ export function CategoriesView() {
       setEditingCategory(null);
       setDialogOpen(false);
     } else if (result.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Supabase backend not connected', { description: result.message });
+      toast.info('Live data is unavailable', { description: result.message });
     } else {
       toast.error(
         editingCategory ? 'Failed to update category' : 'Failed to create category',
@@ -193,7 +193,7 @@ export function CategoriesView() {
         isEmpty={!data || data.items.length === 0}
         emptyIcon={FolderTree}
         emptyTitle="No categories stored yet"
-        emptyDescription="Create your launch Facebook categories (such as Aged Profiles, Business Managers, or Ad Assets) once Supabase PostgreSQL is connected, then expand into other platforms anytime."
+        emptyDescription="Create your first category to organize products, then expand into other platforms anytime."
         emptyAction={
           <Button type="button" variant="outline" size="sm" onClick={openCreateDialog}>
             <Plus className="h-4 w-4" />

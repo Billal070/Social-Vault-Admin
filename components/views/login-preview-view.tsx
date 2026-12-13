@@ -40,7 +40,7 @@ export function LoginPreviewView() {
 
   const onSubmit = async (values: OwnerSignInPreviewValues) => {
     if (!configured) {
-      toast.info('Supabase authentication not configured', {
+      toast.info('Owner sign-in is temporarily unavailable', {
         description:
           'Add NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY to activate live Owner sign-in.',
       });
@@ -142,11 +142,10 @@ export function LoginPreviewView() {
               <div className="flex items-start gap-2.5">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <div className="space-y-1">
-                  <p className="font-semibold">Backend Environment Not Configured</p>
+                  <p className="font-semibold">Owner Sign-In Unavailable</p>
                   <p className="leading-relaxed text-muted-foreground">
-                    Supabase environment variables are not set on this deployment yet. Configure
-                    your Development or Production Supabase credentials in Vercel to enable live
-                    single-Owner authentication.
+                    Owner sign-in is temporarily unavailable on this deployment. Please try again
+                    shortly.
                   </p>
                 </div>
               </div>
@@ -193,7 +192,7 @@ export function LoginPreviewView() {
                   ? submitting
                     ? 'Verifying Owner Session…'
                     : 'Sign In to Social Vault Admin'
-                  : 'Validate Sign-In Form (Backend Pending)'}
+                  : 'Owner Sign-In Unavailable'}
               </Button>
             </form>
 
@@ -202,7 +201,7 @@ export function LoginPreviewView() {
                 <Button asChild variant="outline" size="sm" className="w-full h-9">
                   <Link href="/">
                     <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>Return to Workspace (Unconfigured Preview)</span>
+                    <span>Return to Marketplace</span>
                   </Link>
                 </Button>
               </div>

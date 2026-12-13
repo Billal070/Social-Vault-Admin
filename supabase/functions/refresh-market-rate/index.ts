@@ -6,7 +6,7 @@ import { handleRateRefresh } from './handler.ts';
 const BINANCE_USDT_USD_URL =
   'https://data-api.binance.vision/api/v3/ticker/price?symbol=USDTUSD';
 
-export default {
+const handler = {
   fetch: withSupabase({ auth: 'none' }, async (req, ctx) => {
     return handleRateRefresh(req, {
       getHmacConfig: async () => {
@@ -46,3 +46,5 @@ export default {
     });
   }),
 };
+
+export default handler;

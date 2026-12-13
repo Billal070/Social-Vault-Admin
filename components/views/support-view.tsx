@@ -80,7 +80,7 @@ export function SupportView() {
       toast.success('Reply sent to buyer');
       replyForm.reset();
     } else if (res.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Backend not connected', { description: res.message });
+      toast.info('Live data is unavailable', { description: res.message });
     } else {
       toast.error('Failed to send reply', { description: res.message });
     }
@@ -102,7 +102,7 @@ export function SupportView() {
           : `Ticket priority updated to ${patch.priority}`
       );
     } else if (res.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Backend not connected', { description: res.message });
+      toast.info('Live data is unavailable', { description: res.message });
     } else {
       toast.error('Failed to update ticket', { description: res.message });
     }
@@ -117,7 +117,7 @@ export function SupportView() {
 
       <BackendNoticeLine
         connected={isConnected}
-        text="Buyer conversations and linked order/wallet context load directly from Supabase PostgreSQL messaging tables."
+        text="Buyer conversations and linked order or wallet context."
       />
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">

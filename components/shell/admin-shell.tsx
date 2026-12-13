@@ -384,8 +384,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                       {ownerInfo?.email
                         ? ownerInfo.email
                         : configured
-                          ? 'Single-owner governance · Live Auth'
-                          : 'Single-owner governance · Auth pending'}
+                          ? 'Single-owner access · Secure session'
+                          : 'Single-owner access · Sign-in unavailable'}
                     </span>
                   </div>
                 </DropdownMenuLabel>

@@ -30,7 +30,7 @@ export function OverviewView() {
     {
       label: 'Gross Revenue (USD)',
       value: formatUsdCents(data?.grossRevenueUsdCents),
-      context: isConnected ? 'Verified order volume (USD)' : 'Connect Supabase to load orders',
+      context: isConnected ? 'Verified order volume (USD)' : 'Live order data is loading',
     },
     {
       label: 'Pending Crypto Deposits',
@@ -122,7 +122,7 @@ export function OverviewView() {
     <div className="space-y-6">
       <PageHeader
         title="Owner Dashboard"
-        description="Single-owner operational overview for Social Vault. Revenue, inventory, and deposit views connect directly to your Supabase PostgreSQL backend."
+        description="Single-owner operational overview for Social Vault. Monitor revenue, inventory, deposits, disputes, and fulfillment from one place."
         actions={
           <Button asChild size="sm" className="h-9">
             <Link href="/products">
@@ -137,8 +137,8 @@ export function OverviewView() {
         connected={isConnected}
         text={
           isConnected
-            ? 'Connected to live Social Vault Supabase PostgreSQL API routes.'
-            : 'Displaying structured zero-state views only. No fabricated business records or simulated transactions are rendered.'
+            ? 'Live marketplace data is up to date.'
+            : 'Live marketplace data is loading or temporarily unavailable.'
         }
       />
 
@@ -216,7 +216,7 @@ export function OverviewView() {
                   ? pendingJobsCount && pendingJobsCount > 0
                     ? `${pendingJobsCount} fulfillment job${pendingJobsCount === 1 ? '' : 's'} currently pending or retrying XLSX generation. Run a manual sweep from Orders & Fulfillment.`
                     : 'All queued order and replacement fulfillment jobs are up to date.'
-                  : 'Connect your Supabase environment to monitor live fulfillment outbox jobs and Google Sheets delivery operations.'}
+                  : 'Fulfillment activity is temporarily unavailable. Please refresh in a moment.'}
             </p>
           </div>
 

@@ -91,7 +91,7 @@ export function DisputesView() {
       );
       setActiveDispute(null);
     } else if (res.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Backend not connected', { description: res.message });
+      toast.info('Live data is unavailable', { description: res.message });
     } else {
       toast.error('Dispute resolution failed', { description: res.message });
     }

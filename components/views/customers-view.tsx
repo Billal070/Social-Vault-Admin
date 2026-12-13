@@ -73,7 +73,7 @@ export function CustomersView() {
 
       <BackendNoticeLine
         connected={isConnected}
-        text="Buyer records are sourced from the shared Social Vault Supabase PostgreSQL database."
+        text="Manage customer accounts, wallet balances, and account activity."
       />
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -97,7 +97,7 @@ export function CustomersView() {
         isEmpty={!data || data.items.length === 0}
         emptyIcon={Users}
         emptyTitle="No buyer accounts loaded yet"
-        emptyDescription="Registered Social Vault marketplace buyers, their USD wallet balances, and order metrics will populate here once connected to Supabase."
+        emptyDescription="Registered buyers, their USD wallet balances, and order history will appear here."
       >
         {data?.items.map((customer) => (
           <TableRow key={customer.id}>

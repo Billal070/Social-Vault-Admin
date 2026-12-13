@@ -135,7 +135,7 @@ export function ProductsView() {
       setEditingProduct(null);
       setDrawerOpen(false);
     } else if (result.code === 'BACKEND_NOT_CONNECTED') {
-      toast.info('Supabase backend not connected', { description: result.message });
+      toast.info('Live data is unavailable', { description: result.message });
     } else {
       toast.error(
         editingProduct ? 'Failed to update product' : 'Failed to create product',
@@ -186,11 +186,11 @@ export function ProductsView() {
         isLoading={isLoading}
         isEmpty={!data || data.items.length === 0}
         emptyIcon={Package}
-        emptyTitle={isConnected ? 'No products created yet' : 'No products loaded from Supabase yet'}
+        emptyTitle={isConnected ? 'No products created yet' : 'Products are temporarily unavailable'}
         emptyDescription={
           isConnected
-            ? 'Create your first USD-priced Facebook product listing to start accepting orders and syncing Google Sheets stock.'
-            : 'Once Supabase PostgreSQL is connected, your Facebook launch catalog—and any future platforms you add—will populate here with live USD pricing and stock counts.'
+            ? 'Create your first product listing to start accepting orders and syncing inventory.'
+            : 'Please refresh in a moment or try again later.'
         }
         emptyAction={
           <Button type="button" variant="outline" size="sm" onClick={openCreateDrawer}>
