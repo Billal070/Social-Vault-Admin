@@ -16,6 +16,8 @@ import type {
   Customer,
   CustomerStanding,
   DashboardOverviewSummary,
+  DeliverySheetTab,
+  DeliveryType,
   Dispute,
   InventorySyncSource,
   MutationOutcome,
@@ -252,6 +254,38 @@ export const serverApiAdminRepository: AdminDataRepository = {
       skipped: number;
       failed: number;
     }>('/api/admin/google-sheets/sync', 'POST', { syncSourceId });
+  },
+
+  async listDeliveryTypes() {
+    return apiGet<PaginatedResult<DeliveryType>>('/api/admin/delivery-types', emptyFallback());
+  },
+
+  async createDeliveryType(input) {
+    return apiMutate<DeliveryType>('/api/admin/delivery-types', 'POST', input);
+  },
+
+  async updateDeliveryType(deliveryTypeId, input) {
+    return apiMutate<DeliveryType>(
+      `/api/admin/delivery-types/${encodeURIComponent(deliveryTypeId)}`,
+      'PATCH',
+      input
+    );
+  },
+
+  async setDeliveryTypeEnabled(deliveryTypeId, isEnabled) {
+    return apiMutate<{ id: string; isEnabled: boolean }>(
+      `/api/admin/delivery-types/${encodeURIComponent(deliveryTypeId)}`,
+      'PATCH',
+      { isEnabled }
+    );
+  },
+
+  async listDeliveryTypeSheetTabs(spreadsheetId: string) {
+    const res = await apiGet<{ items: DeliverySheetTab[] }>(
+      `/api/admin/delivery-types/sheets${toQueryString({ spreadsheetId })}`,
+      { items: [] }
+    );
+    return res.items ?? [];
   },
 
   async listOrders(filters) {

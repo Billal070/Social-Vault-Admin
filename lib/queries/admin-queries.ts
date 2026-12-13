@@ -19,6 +19,7 @@ import type {
   AnnouncementFormValues,
   CategoryFormValues,
   CouponFormValues,
+  DeliveryTypeFormValues,
   InventorySyncSourceFormValues,
   PlatformSettingsFormValues,
   ProductFormValues,
@@ -33,6 +34,9 @@ export const adminQueryKeys = {
   stockAdjustments: (productId: string) => ['admin', 'stock-adjustments', productId] as const,
   categories: (filters: CategoryFilterParams) => ['admin', 'categories', filters] as const,
   syncSources: ['admin', 'inventory-sync-sources'] as const,
+  deliveryTypes: ['admin', 'delivery-types'] as const,
+  deliverySheetTabs: (spreadsheetId: string) =>
+    ['admin', 'delivery-sheet-tabs', spreadsheetId] as const,
   orders: (filters: OrderFilterParams) => ['admin', 'orders', filters] as const,
   disputes: (filters: DisputeFilterParams) => ['admin', 'disputes', filters] as const,
   customers: (filters: CustomerFilterParams) => ['admin', 'customers', filters] as const,
@@ -198,6 +202,74 @@ export function useTriggerGoogleSheetSyncMutation() {
         qc.invalidateQueries({ queryKey: adminQueryKeys.syncSources });
         qc.invalidateQueries({ queryKey: ['admin', 'products'] });
         qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
+      }
+    },
+  });
+}
+
+export function useDeliveryTypesQuery() {
+  return useQuery({
+    queryKey: adminQueryKeys.deliveryTypes,
+    queryFn: () => getAdminRepository().listDeliveryTypes(),
+  });
+}
+
+export function useDeliveryTypeSheetTabsQuery(spreadsheetId: string) {
+  return useQuery({
+    queryKey: adminQueryKeys.deliverySheetTabs(spreadsheetId),
+    queryFn: () => getAdminRepository().listDeliveryTypeSheetTabs(spreadsheetId),
+    enabled: spreadsheetId.trim().length >= 10,
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+export function useCreateDeliveryTypeMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: DeliveryTypeFormValues) =>
+      getAdminRepository().createDeliveryType(input),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: adminQueryKeys.deliveryTypes });
+      }
+    },
+  });
+}
+
+export function useUpdateDeliveryTypeMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      deliveryTypeId,
+      input,
+    }: {
+      deliveryTypeId: string;
+      input: DeliveryTypeFormValues;
+    }) => getAdminRepository().updateDeliveryType(deliveryTypeId, input),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: adminQueryKeys.deliveryTypes });
+        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
+      }
+    },
+  });
+}
+
+export function useSetDeliveryTypeEnabledMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      deliveryTypeId,
+      isEnabled,
+    }: {
+      deliveryTypeId: string;
+      isEnabled: boolean;
+    }) => getAdminRepository().setDeliveryTypeEnabled(deliveryTypeId, isEnabled),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: adminQueryKeys.deliveryTypes });
+        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
       }
     },
   });

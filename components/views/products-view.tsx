@@ -22,6 +22,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { Switch } from '@/components/ui/switch';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -37,6 +38,7 @@ import {
   useAdjustProductStockMutation,
   useCategoriesQuery,
   useCreateProductMutation,
+  useDeliveryTypesQuery,
   useProductsQuery,
   useStockAdjustmentsQuery,
   useUpdateProductMutation,
@@ -79,6 +81,8 @@ const DEFAULT_VALUES: ProductFormValues = {
   status: 'draft',
   buyerSummary: '',
   internalFulfillmentNote: '',
+  deliveryEnabled: false,
+  deliveryTypeId: '',
 };
 
 function StockBadge({ product }: { product: Product }) {
@@ -102,6 +106,7 @@ export function ProductsView() {
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const { data, isPending } = useProductsQuery({ search, status });
   const categoriesQuery = useCategoriesQuery({});
+  const deliveryTypesQuery = useDeliveryTypesQuery();
   const createMutation = useCreateProductMutation();
   const updateMutation = useUpdateProductMutation();
   const adjustStockMutation = useAdjustProductStockMutation();
@@ -137,6 +142,8 @@ export function ProductsView() {
       status: product.status,
       buyerSummary: product.buyerSummary,
       internalFulfillmentNote: product.internalFulfillmentNote,
+      deliveryEnabled: product.deliveryEnabled ?? false,
+      deliveryTypeId: product.deliveryTypeId ?? '',
     });
     setDrawerOpen(true);
   };
@@ -211,6 +218,11 @@ export function ProductsView() {
   const previewPrice = form.watch('priceUsd');
   const previewSummary = form.watch('buyerSummary');
   const previewStock = editingProduct?.stockQuantity ?? form.watch('stockQuantity');
+  const deliveryEnabled = form.watch('deliveryEnabled') ?? false;
+  const deliveryTypeId = form.watch('deliveryTypeId') ?? '';
+  const deliveryTypes = deliveryTypesQuery.data?.items ?? [];
+  const selectedDeliveryType =
+    deliveryTypes.find((deliveryType) => deliveryType.id === deliveryTypeId) ?? null;
 
   return (
     <div className="space-y-6">
@@ -276,7 +288,13 @@ export function ProductsView() {
               {formatUsdCents(product.priceUsdCents)}
             </TableCell>
             <TableCell className="text-xs capitalize text-muted-foreground">
-              {product.fulfillmentMode.replace('_', ' ')}
+              <div>{product.fulfillmentMode.replace('_', ' ')}</div>
+              {product.deliveryTypeLabel && (
+                <div className="text-[11px] normal-case text-foreground/70">
+                  {product.deliveryTypeLabel}
+                  {product.deliveryEnabled ? '' : ' (off)'}
+                </div>
+              )}
             </TableCell>
             <TableCell className="text-right">
               <div className="font-mono text-xs tabular-nums">{product.stockQuantity}</div>
@@ -446,6 +464,85 @@ export function ProductsView() {
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-border p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-medium text-foreground">Automated Delivery</div>
+                  <div className="text-xs text-muted-foreground">
+                    Route this product to a shared Delivery Type. Stock stays Owner-managed.
+                  </div>
+                </div>
+                <Switch
+                  aria-label="Automated delivery enabled"
+                  checked={deliveryEnabled}
+                  onCheckedChange={(checked) =>
+                    form.setValue('deliveryEnabled', checked, { shouldValidate: true })
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Delivery Type</Label>
+                <Select
+                  value={deliveryTypeId}
+                  onValueChange={(value) =>
+                    form.setValue('deliveryTypeId', value, { shouldValidate: true })
+                  }
+                >
+                  <SelectTrigger aria-label="Delivery Type">
+                    <SelectValue placeholder="Select a Delivery Type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {deliveryTypes.length === 0 ? (
+                      <SelectItem value="__none" disabled>
+                        No Delivery Types configured
+                      </SelectItem>
+                    ) : (
+                      deliveryTypes.map((deliveryType) => (
+                        <SelectItem key={deliveryType.id} value={deliveryType.id}>
+                          {deliveryType.label} · {deliveryType.platform}
+                          {deliveryType.isEnabled ? '' : ' (disabled)'}
+                        </SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
+                <FieldError message={form.formState.errors.deliveryTypeId?.message} />
+              </div>
+
+              {selectedDeliveryType && (
+                <dl className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+                  <div>
+                    <dt className="text-muted-foreground">Platform</dt>
+                    <dd className="font-medium capitalize text-foreground">
+                      {selectedDeliveryType.platform}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Source tab</dt>
+                    <dd className="truncate font-mono text-[11px] text-foreground">
+                      {selectedDeliveryType.sourceSheetTitle ?? 'Tab'} · gid{' '}
+                      {selectedDeliveryType.sourceSheetGid}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Template tab</dt>
+                    <dd className="truncate font-mono text-[11px] text-foreground">
+                      {selectedDeliveryType.templateSheetTitle ?? 'Tab'} · gid{' '}
+                      {selectedDeliveryType.templateSheetGid}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+
+              {selectedDeliveryType && !selectedDeliveryType.isEnabled && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  This Delivery Type is deactivated. Turn off automated delivery or pick an
+                  active type before saving.
+                </p>
+              )}
             </div>
 
             {!editingProduct && (

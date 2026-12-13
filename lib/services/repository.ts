@@ -11,6 +11,8 @@ import type {
   Customer,
   CustomerStanding,
   DashboardOverviewSummary,
+  DeliverySheetTab,
+  DeliveryType,
   Dispute,
   DisputeStatus,
   InventorySyncSource,
@@ -32,6 +34,7 @@ import type {
   AnnouncementFormValues,
   CategoryFormValues,
   CouponFormValues,
+  DeliveryTypeFormValues,
   InventorySyncSourceFormValues,
   PlatformSettingsFormValues,
   ProductFormValues,
@@ -146,6 +149,17 @@ export interface AdminDataRepository {
   triggerGoogleSheetSync(
     syncSourceId: string
   ): Promise<MutationOutcome<{ runId: string; scanned: number; imported: number; skipped: number; failed: number }>>;
+  listDeliveryTypes(): Promise<PaginatedResult<DeliveryType>>;
+  createDeliveryType(input: DeliveryTypeFormValues): Promise<MutationOutcome<DeliveryType>>;
+  updateDeliveryType(
+    deliveryTypeId: string,
+    input: DeliveryTypeFormValues
+  ): Promise<MutationOutcome<DeliveryType>>;
+  setDeliveryTypeEnabled(
+    deliveryTypeId: string,
+    isEnabled: boolean
+  ): Promise<MutationOutcome<{ id: string; isEnabled: boolean }>>;
+  listDeliveryTypeSheetTabs(spreadsheetId: string): Promise<DeliverySheetTab[]>;
   listOrders(filters: OrderFilterParams): Promise<PaginatedResult<Order>>;
   runFulfillmentSweep(orderId?: string): Promise<MutationOutcome<FulfillmentSweepResult>>;
   requestOrderDeliveryUrl(

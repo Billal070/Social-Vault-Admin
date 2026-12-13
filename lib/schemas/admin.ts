@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validateColumnMapping } from '../format/delivery';
 
 const usdPriceRegex = /^\d+(\.\d{1,2})?$/;
 const signedUsdRegex = /^-?\d+(\.\d{1,2})?$/;
@@ -48,9 +49,52 @@ export const productFormSchema = z.object({
     .min(10, 'Provide a concise buyer-safe product description (min 10 characters).')
     .max(500),
   internalFulfillmentNote: z.string().trim().max(400),
+  // Automated delivery configuration. Optional so existing callers keep working;
+  // the Admin API treats undefined as "disabled / no mapping".
+  deliveryEnabled: z.boolean().optional(),
+  deliveryTypeId: z
+    .union([z.literal(''), z.string().trim().uuid('Select a valid Delivery Type.')])
+    .optional(),
 });
 
 export type ProductFormValues = z.infer<typeof productFormSchema>;
+
+const spreadsheetIdSchema = z
+  .string()
+  .trim()
+  .min(10, 'Enter a valid Google Spreadsheet ID.')
+  .max(120)
+  .regex(
+    /^[A-Za-z0-9_-]+$/,
+    'Spreadsheet ID may only contain letters, numbers, dashes, and underscores.'
+  );
+
+const sheetGidSchema = z
+  .number({ message: 'Enter the numeric tab GID.' })
+  .int('Tab GID must be a whole number.')
+  .min(0, 'Tab GID cannot be negative.')
+  .max(2147483647, 'Tab GID is out of range.');
+
+export const deliveryTypeFormSchema = z.object({
+  label: z.string().trim().min(2, 'Enter a Delivery Type label.').max(80),
+  platform: z.enum(['facebook', 'instagram', 'twitter', 'gmail']),
+  sourceSpreadsheetId: spreadsheetIdSchema,
+  sourceSheetGid: sheetGidSchema,
+  sourceSheetTitle: z.string().trim().max(120).optional(),
+  templateSpreadsheetId: spreadsheetIdSchema,
+  templateSheetGid: sheetGidSchema,
+  templateSheetTitle: z.string().trim().max(120).optional(),
+  columnMapping: z
+    .record(z.string(), z.string())
+    .optional()
+    .superRefine((value, ctx) => {
+      const message = validateColumnMapping(value);
+      if (message) ctx.addIssue({ code: 'custom', message });
+    }),
+  isEnabled: z.boolean(),
+});
+
+export type DeliveryTypeFormValues = z.infer<typeof deliveryTypeFormSchema>;
 
 export const categoryFormSchema = z.object({
   name: z.string().trim().min(2, 'Category name is required.').max(80),

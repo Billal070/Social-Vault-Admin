@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   announcementUpdateSchema,
   couponStatusUpdateSchema,
+  deliveryTypeFormSchema,
   inventorySyncSourceFormSchema,
+  productFormSchema,
   supportTicketUpdateSchema,
 } from './admin';
 
@@ -45,6 +47,80 @@ test('inventorySyncSourceFormSchema validates required Migration 003 column mapp
     isEnabled: true,
   });
   assert.equal(badSpreadsheetId.success, false);
+});
+
+test('deliveryTypeFormSchema validates spreadsheet IDs, numeric GIDs and column mappings', () => {
+  const base = {
+    label: 'ID + BM',
+    platform: 'facebook',
+    sourceSpreadsheetId: '182aObXpwMSwmF_kj8pMHPAUI_l3YG0020Fbiww72l8U',
+    sourceSheetGid: 1381960373,
+    sourceSheetTitle: 'ID+BM',
+    templateSpreadsheetId: '1pMSmW_xbFq0XYdB7nMa5tJcXc2Xo9-sU9kUzpxdO4Ig',
+    templateSheetGid: 1121570411,
+    templateSheetTitle: 'ID + BM',
+    columnMapping: { 'Account ID': 'uid', Password: 'pass' },
+    isEnabled: true,
+  };
+
+  assert.equal(deliveryTypeFormSchema.safeParse(base).success, true);
+  // gid 0 is a valid tab id
+  assert.equal(
+    deliveryTypeFormSchema.safeParse({ ...base, sourceSheetGid: 0 }).success,
+    true
+  );
+  assert.equal(
+    deliveryTypeFormSchema.safeParse({ ...base, platform: 'tiktok' }).success,
+    false
+  );
+  assert.equal(
+    deliveryTypeFormSchema.safeParse({ ...base, sourceSheetGid: -1 }).success,
+    false
+  );
+  assert.equal(
+    deliveryTypeFormSchema.safeParse({ ...base, templateSpreadsheetId: 'https://docs.google.com/x' })
+      .success,
+    false
+  );
+  assert.equal(
+    deliveryTypeFormSchema.safeParse({ ...base, columnMapping: { 'Account ID': '' } }).success,
+    false
+  );
+});
+
+test('productFormSchema accepts optional automated delivery config and rejects malformed type IDs', () => {
+  const base = {
+    title: 'Facebook Aged Profile',
+    slug: 'facebook-aged-profile',
+    platformName: 'Facebook',
+    categoryName: 'Facebook Aged Accounts',
+    priceUsd: '24.50',
+    fulfillmentMode: 'credential_vault',
+    warrantyHours: 24,
+    stockQuantity: 5,
+    lowStockThreshold: 10,
+    status: 'draft',
+    buyerSummary: 'Verified email access with warranty coverage.',
+    internalFulfillmentNote: '',
+  };
+
+  assert.equal(productFormSchema.safeParse(base).success, true);
+  assert.equal(
+    productFormSchema.safeParse({
+      ...base,
+      deliveryEnabled: true,
+      deliveryTypeId: '11111111-1111-4111-8111-111111111111',
+    }).success,
+    true
+  );
+  assert.equal(
+    productFormSchema.safeParse({ ...base, deliveryEnabled: false, deliveryTypeId: '' }).success,
+    true
+  );
+  assert.equal(
+    productFormSchema.safeParse({ ...base, deliveryTypeId: 'not-a-uuid' }).success,
+    false
+  );
 });
 
 test('supportTicketUpdateSchema requires at least status or priority', () => {

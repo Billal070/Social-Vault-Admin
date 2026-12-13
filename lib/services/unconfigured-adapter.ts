@@ -119,6 +119,26 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('Google Sheets inventory sync');
   },
 
+  async listDeliveryTypes() {
+    return emptyPage();
+  },
+
+  async createDeliveryType() {
+    return notConnectedMutation('Delivery Type creation');
+  },
+
+  async updateDeliveryType() {
+    return notConnectedMutation('Delivery Type update');
+  },
+
+  async setDeliveryTypeEnabled() {
+    return notConnectedMutation('Delivery Type activation');
+  },
+
+  async listDeliveryTypeSheetTabs() {
+    return [];
+  },
+
   async listOrders() {
     return emptyPage();
   },

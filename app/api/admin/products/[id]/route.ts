@@ -5,6 +5,7 @@ import { parseUsdToCents, toSlug } from '@/lib/format/currency';
 import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
+import { validateProductDeliveryConfig } from '@/lib/server/delivery-types';
 
 const uuidSchema = z.string().uuid();
 
@@ -45,6 +46,19 @@ export async function PATCH(
   }
 
   const service = createSupabaseServiceClient();
+
+  const deliveryEnabled = v.deliveryEnabled ?? false;
+  const deliveryTypeId = v.deliveryTypeId?.trim() ? v.deliveryTypeId.trim() : null;
+  const deliveryCheck = await validateProductDeliveryConfig(service, {
+    deliveryEnabled,
+    deliveryTypeId,
+  });
+  if (!deliveryCheck.ok) {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: deliveryCheck.message },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
 
   const catSlug = toSlug(v.categoryName);
   let categoryId: string | null = null;
@@ -132,6 +146,8 @@ export async function PATCH(
       status: effectiveStatus,
       buyer_summary: v.buyerSummary,
       low_stock_threshold: v.lowStockThreshold,
+      delivery_enabled: deliveryEnabled,
+      delivery_type_id: deliveryTypeId,
     })
     .eq('id', id)
     .select('*')
@@ -199,6 +215,8 @@ export async function PATCH(
         buyerSummary: product.buyer_summary,
         internalFulfillmentNote: v.internalFulfillmentNote ?? '',
         updatedAt: product.updated_at,
+        deliveryEnabled,
+        deliveryTypeId,
       },
     },
     { headers: NO_STORE_HEADERS }

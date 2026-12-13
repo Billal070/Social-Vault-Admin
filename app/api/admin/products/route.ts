@@ -4,6 +4,8 @@ import { parseUsdToCents, toSlug } from '@/lib/format/currency';
 import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
+import { validateProductDeliveryConfig } from '@/lib/server/delivery-types';
+import type { Product } from '@/lib/types/admin';
 
 export async function GET(req: NextRequest) {
   const auth = await requireOwnerSession(req);
@@ -16,7 +18,7 @@ export async function GET(req: NextRequest) {
   let query = service
     .from('products')
     .select(
-      'id, title, slug, category_id, platform_name, price_usd_cents, fulfillment_mode, warranty_hours, status, buyer_summary, stock_quantity, low_stock_threshold, updated_at, categories!inner(name), product_internal_configs(internal_fulfillment_note)'
+      'id, title, slug, category_id, platform_name, price_usd_cents, fulfillment_mode, warranty_hours, status, buyer_summary, stock_quantity, low_stock_threshold, updated_at, delivery_enabled, delivery_type_id, categories!inner(name), product_internal_configs(internal_fulfillment_note), delivery_types(id, platform, label, source_sheet_gid, source_sheet_title, template_sheet_gid, template_sheet_title, is_enabled)'
     )
     .order('updated_at', { ascending: false });
 
@@ -38,6 +40,17 @@ export async function GET(req: NextRequest) {
     const cfg = Array.isArray(row.product_internal_configs)
       ? row.product_internal_configs[0]
       : row.product_internal_configs;
+    const dt = Array.isArray(row.delivery_types) ? row.delivery_types[0] : row.delivery_types;
+    const deliveryType = dt as {
+      id?: string;
+      platform?: string;
+      label?: string;
+      source_sheet_gid?: number | string;
+      source_sheet_title?: string | null;
+      template_sheet_gid?: number | string;
+      template_sheet_title?: string | null;
+      is_enabled?: boolean;
+    } | null;
 
     return {
       id: row.id as string,
@@ -57,6 +70,17 @@ export async function GET(req: NextRequest) {
       internalFulfillmentNote:
         (cfg as { internal_fulfillment_note?: string } | null)?.internal_fulfillment_note ?? '',
       updatedAt: row.updated_at as string,
+      deliveryEnabled: Boolean(row.delivery_enabled),
+      deliveryTypeId: (row.delivery_type_id as string | null) ?? null,
+      deliveryTypeLabel: deliveryType?.label ?? null,
+      deliveryPlatform: (deliveryType?.platform as Product['deliveryPlatform']) ?? null,
+      deliveryTypeEnabled: deliveryType?.is_enabled ?? null,
+      deliverySourceSheetGid:
+        deliveryType?.source_sheet_gid != null ? Number(deliveryType.source_sheet_gid) : null,
+      deliverySourceSheetTitle: deliveryType?.source_sheet_title ?? null,
+      deliveryTemplateSheetGid:
+        deliveryType?.template_sheet_gid != null ? Number(deliveryType.template_sheet_gid) : null,
+      deliveryTemplateSheetTitle: deliveryType?.template_sheet_title ?? null,
     };
   });
 
@@ -106,6 +130,19 @@ export async function POST(req: NextRequest) {
   }
 
   const service = createSupabaseServiceClient();
+
+  const deliveryEnabled = v.deliveryEnabled ?? false;
+  const deliveryTypeId = v.deliveryTypeId?.trim() ? v.deliveryTypeId.trim() : null;
+  const deliveryCheck = await validateProductDeliveryConfig(service, {
+    deliveryEnabled,
+    deliveryTypeId,
+  });
+  if (!deliveryCheck.ok) {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: deliveryCheck.message },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
 
   // Resolve existing category using strictly parameterized filters (never interpolating into .or())
   const catSlug = toSlug(v.categoryName);
@@ -175,6 +212,8 @@ export async function POST(req: NextRequest) {
       buyer_summary: v.buyerSummary,
       stock_quantity: initialStock,
       low_stock_threshold: v.lowStockThreshold,
+      delivery_enabled: deliveryEnabled,
+      delivery_type_id: deliveryTypeId,
     })
     .select('*')
     .single();
@@ -246,6 +285,8 @@ export async function POST(req: NextRequest) {
         buyerSummary: product.buyer_summary,
         internalFulfillmentNote: v.internalFulfillmentNote ?? '',
         updatedAt: product.updated_at,
+        deliveryEnabled,
+        deliveryTypeId,
       },
     },
     { status: 201, headers: NO_STORE_HEADERS }

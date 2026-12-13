@@ -10,6 +10,7 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBag,
+  TableProperties,
   Users,
 } from 'lucide-react';
 
@@ -55,6 +56,13 @@ export const ADMIN_NAV_SECTIONS: NavSectionConfig[] = [
         icon: FolderTree,
         section: 'Catalog & Inventory',
         description: 'Extensible platform and category taxonomy',
+      },
+      {
+        label: 'Delivery Types',
+        href: '/delivery-types',
+        icon: TableProperties,
+        section: 'Catalog & Inventory',
+        description: 'Shared spreadsheet delivery mappings, tab GIDs, and column routing',
       },
     ],
   },

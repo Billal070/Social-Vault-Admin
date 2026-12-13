@@ -25,6 +25,31 @@ export type MutationOutcome<T = void> =
 export type ProductStatus = 'active' | 'draft' | 'out_of_stock' | 'archived';
 export type FulfillmentAssetMode = 'credential_vault' | 'private_file' | 'combined';
 
+export type DeliveryPlatform = 'facebook' | 'instagram' | 'twitter' | 'gmail';
+
+export interface DeliverySheetTab {
+  sheetId: number;
+  title: string;
+  index: number;
+}
+
+export interface DeliveryType {
+  id: string;
+  platform: DeliveryPlatform;
+  label: string;
+  sourceSpreadsheetId: string;
+  sourceSheetGid: number;
+  sourceSheetTitle: string | null;
+  templateSpreadsheetId: string;
+  templateSheetGid: number;
+  templateSheetTitle: string | null;
+  columnMapping: Record<string, string>;
+  isEnabled: boolean;
+  productCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Category {
   id: string;
   name: string;
@@ -55,6 +80,15 @@ export interface Product {
   buyerSummary: string;
   internalFulfillmentNote: string;
   updatedAt: string;
+  deliveryEnabled?: boolean;
+  deliveryTypeId?: string | null;
+  deliveryTypeLabel?: string | null;
+  deliveryPlatform?: DeliveryPlatform | null;
+  deliveryTypeEnabled?: boolean | null;
+  deliverySourceSheetGid?: number | null;
+  deliverySourceSheetTitle?: string | null;
+  deliveryTemplateSheetGid?: number | null;
+  deliveryTemplateSheetTitle?: string | null;
 }
 
 export type StockAdjustmentSource = 'initial' | 'manual' | 'checkout' | 'refund' | 'restore';
