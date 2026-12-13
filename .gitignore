@@ -6,3 +6,6 @@ supabase/.temp/
 *.log
 .env*
 !.env.example
+
+# Google service-account keys must never be committed
+google-key.json*
