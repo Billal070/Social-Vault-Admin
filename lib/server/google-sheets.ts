@@ -1,4 +1,4 @@
-import crypto from 'node:crypto';
+﻿import crypto from 'node:crypto';
 import { JWT } from 'google-auth-library';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { writeAuditLog } from '@/lib/server/audit';
@@ -29,13 +29,14 @@ export interface SyncSourceRecord {
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 const SHEETS_SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
+export const DRIVE_READONLY_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
 
 /**
  * Masks an identifier for safe display metadata without exposing raw credentials.
  */
 export function maskIdentifier(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed) return '—';
+  if (!trimmed) return 'â€”';
   if (trimmed.length <= 3) return '***';
   if (trimmed.length <= 6) {
     return `${trimmed.slice(0, 1)}***${trimmed.slice(-1)}`;
@@ -56,7 +57,7 @@ export function computeSourceRowFingerprint(
   return crypto.createHash('sha256').update(normalized, 'utf8').digest('hex');
 }
 
-function getGoogleServiceAccountAuth(): JWT {
+function getGoogleServiceAccountAuth(scopes: string[] = SHEETS_SCOPES): JWT {
   const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim();
   const rawKey = process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.trim();
 
@@ -70,15 +71,15 @@ function getGoogleServiceAccountAuth(): JWT {
   return new JWT({
     email,
     key: privateKey,
-    scopes: SHEETS_SCOPES,
+    scopes,
   });
 }
 
-async function getAccessToken(): Promise<string> {
-  const jwtClient = getGoogleServiceAccountAuth();
+export async function getGoogleAccessToken(scopes: string[] = SHEETS_SCOPES): Promise<string> {
+  const jwtClient = getGoogleServiceAccountAuth(scopes);
   const { token } = await jwtClient.getAccessToken();
   if (!token) {
-    throw new Error('Unable to acquire Google Sheets OAuth access token.');
+    throw new Error('Unable to acquire Google OAuth access token.');
   }
   return token;
 }
@@ -113,7 +114,7 @@ export async function readGoogleSheetTab(
   spreadsheetId: string,
   sheetTabName: string
 ): Promise<SheetTableData> {
-  const token = await getAccessToken();
+  const token = await getGoogleAccessToken();
   const range = encodeURIComponent(`${escapeSheetTab(sheetTabName)}!A:ZZ`);
   const url = `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${range}?majorDimension=ROWS`;
 
@@ -604,7 +605,7 @@ export async function writeBackDeliveredSheetRows(params: {
       }
 
       if (batchData.length > 0) {
-        const token = await getAccessToken();
+        const token = await getGoogleAccessToken();
         const url = `${SHEETS_API_BASE}/${encodeURIComponent(source.spreadsheet_id as string)}/values:batchUpdate`;
 
         const response = await fetch(url, {
@@ -654,3 +655,4 @@ export async function writeBackDeliveredSheetRows(params: {
 
   return { syncedCount, failedCount, transientError };
 }
+
