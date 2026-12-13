@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { Package, Pencil, Plus } from 'lucide-react';
+import { History, Package, Pencil, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,9 +34,11 @@ import {
 } from '@/components/admin/shared';
 import { formatUsdCents, toSlug } from '@/lib/format/currency';
 import {
+  useAdjustProductStockMutation,
   useCategoriesQuery,
   useCreateProductMutation,
   useProductsQuery,
+  useStockAdjustmentsQuery,
   useUpdateProductMutation,
 } from '@/lib/queries/admin-queries';
 import {
@@ -59,7 +61,7 @@ const COLUMNS = [
   { key: 'taxonomy', label: 'Platform / Category' },
   { key: 'price', label: 'Price (USD)', align: 'right' as const },
   { key: 'fulfillment', label: 'Fulfillment Asset' },
-  { key: 'stock', label: 'Available Stock', align: 'right' as const },
+  { key: 'stock', label: 'Stock', align: 'right' as const },
   { key: 'status', label: 'Status' },
   { key: 'actions', label: 'Actions', align: 'right' as const },
 ];
@@ -72,22 +74,38 @@ const DEFAULT_VALUES: ProductFormValues = {
   priceUsd: '',
   fulfillmentMode: 'credential_vault',
   warrantyHours: 24,
+  stockQuantity: 0,
+  lowStockThreshold: 10,
   status: 'draft',
   buyerSummary: '',
   internalFulfillmentNote: '',
 };
+
+function StockBadge({ product }: { product: Product }) {
+  if (product.stockQuantity <= 0) {
+    return <span className="text-[11px] font-medium text-destructive">Out of stock</span>;
+  }
+  if (product.stockQuantity <= product.lowStockThreshold) {
+    return <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">Low stock</span>;
+  }
+  return null;
+}
 
 export function ProductsView() {
   const [search, setSearch] = React.useState('');
   const [status, setStatus] = React.useState<ProductStatus | 'all'>('all');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [editingProduct, setEditingProduct] = React.useState<Product | null>(null);
+  const [stockDelta, setStockDelta] = React.useState('');
+  const [stockReason, setStockReason] = React.useState('');
 
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const { data, isPending } = useProductsQuery({ search, status });
   const categoriesQuery = useCategoriesQuery({});
   const createMutation = useCreateProductMutation();
   const updateMutation = useUpdateProductMutation();
+  const adjustStockMutation = useAdjustProductStockMutation();
+  const adjustmentsQuery = useStockAdjustmentsQuery(editingProduct?.id ?? null);
 
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
@@ -96,12 +114,16 @@ export function ProductsView() {
 
   const openCreateDrawer = () => {
     setEditingProduct(null);
+    setStockDelta('');
+    setStockReason('');
     form.reset(DEFAULT_VALUES);
     setDrawerOpen(true);
   };
 
   const openEditDrawer = (product: Product) => {
     setEditingProduct(product);
+    setStockDelta('');
+    setStockReason('');
     form.reset({
       title: product.title,
       slug: product.slug,
@@ -110,6 +132,8 @@ export function ProductsView() {
       priceUsd: (product.priceUsdCents / 100).toFixed(2),
       fulfillmentMode: product.fulfillmentMode,
       warrantyHours: product.warrantyHours,
+      stockQuantity: product.stockQuantity,
+      lowStockThreshold: product.lowStockThreshold,
       status: product.status,
       buyerSummary: product.buyerSummary,
       internalFulfillmentNote: product.internalFulfillmentNote,
@@ -144,15 +168,54 @@ export function ProductsView() {
     }
   };
 
+  const handleAdjustStock = async () => {
+    if (!editingProduct) return;
+    const delta = Number(stockDelta);
+    if (!Number.isInteger(delta) || delta === 0) {
+      toast.error('Enter a non-zero whole number for the stock change.');
+      return;
+    }
+    if (stockReason.trim().length < 3) {
+      toast.error('Provide a short reason for this stock change.');
+      return;
+    }
+
+    const result = await adjustStockMutation.mutateAsync({
+      productId: editingProduct.id,
+      delta,
+      reason: stockReason.trim(),
+    });
+
+    if (result.ok) {
+      const nextStock = result.data.stockQuantity;
+      setEditingProduct({
+        ...editingProduct,
+        stockQuantity: nextStock,
+        availableStockCount: nextStock,
+        status: result.data.status as ProductStatus,
+      });
+      form.setValue('stockQuantity', nextStock);
+      setStockDelta('');
+      setStockReason('');
+      toast.success(`Stock updated to ${nextStock}`);
+    } else {
+      toast.error('Stock update failed', { description: result.message });
+    }
+  };
+
   const isLoading = isPending || previewSkeletons;
   const isConnected = data?.meta.backendStatus === 'connected';
   const isSaving = createMutation.isPending || updateMutation.isPending;
+  const previewTitle = form.watch('title');
+  const previewPrice = form.watch('priceUsd');
+  const previewSummary = form.watch('buyerSummary');
+  const previewStock = editingProduct?.stockQuantity ?? form.watch('stockQuantity');
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Products"
-        description="Manage USD-priced digital listings. Launching with Facebook-related products while keeping platform and category fields extensible."
+        description="Manage USD-priced digital listings, Owner-controlled stock, and delivery settings from one place."
         actions={
           <Button type="button" size="sm" className="h-9" onClick={openCreateDrawer}>
             <Plus className="h-4 w-4" />
@@ -163,7 +226,7 @@ export function ProductsView() {
 
       <BackendNoticeLine
         connected={isConnected}
-        text="USD-only pricing enforced across all listings. Internal inventory sources and private delivery files remain isolated from buyer-facing fields."
+        text="USD-only pricing enforced across all listings. Stock is managed here by the Owner and is never derived from delivery spreadsheets."
       />
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -189,7 +252,7 @@ export function ProductsView() {
         emptyTitle={isConnected ? 'No products created yet' : 'Products are temporarily unavailable'}
         emptyDescription={
           isConnected
-            ? 'Create your first product listing to start accepting orders and syncing inventory.'
+            ? 'Create your first product listing with its initial stock to start accepting orders.'
             : 'Please refresh in a moment or try again later.'
         }
         emptyAction={
@@ -214,8 +277,9 @@ export function ProductsView() {
             <TableCell className="text-xs capitalize text-muted-foreground">
               {product.fulfillmentMode.replace('_', ' ')}
             </TableCell>
-            <TableCell className="text-right font-mono text-xs tabular-nums">
-              {product.availableStockCount}
+            <TableCell className="text-right">
+              <div className="font-mono text-xs tabular-nums">{product.stockQuantity}</div>
+              <StockBadge product={product} />
             </TableCell>
             <TableCell className="text-xs font-medium capitalize text-foreground">
               {product.status.replace('_', ' ')}
@@ -243,14 +307,14 @@ export function ProductsView() {
           if (!open) setEditingProduct(null);
         }}
       >
-        <SheetContent side="right" className="sm:max-w-xl">
+        <SheetContent side="right" className="sm:max-w-xl overflow-y-auto">
           <SheetHeader>
             <SheetTitle>
               {editingProduct ? 'Edit Product Listing' : 'Create Product Listing'}
             </SheetTitle>
             <SheetDescription>
-              Facebook-first default with extensible platform naming. Buyer summary stays public on
-              the storefront while internal fulfillment notes remain strictly Owner-only.
+              Stock entered here is the single source of availability. Checkout deducts it
+              automatically and customers can never change it.
             </SheetDescription>
           </SheetHeader>
 
@@ -383,6 +447,137 @@ export function ProductsView() {
               </div>
             </div>
 
+            {!editingProduct && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="product-stock">Initial Stock</Label>
+                  <Input
+                    id="product-stock"
+                    type="number"
+                    min={0}
+                    step={1}
+                    className="font-mono tabular-nums"
+                    {...form.register('stockQuantity', { valueAsNumber: true })}
+                  />
+                  <FieldError message={form.formState.errors.stockQuantity?.message} />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="product-low-stock">Low-Stock Threshold</Label>
+                  <Input
+                    id="product-low-stock"
+                    type="number"
+                    min={0}
+                    step={1}
+                    className="font-mono tabular-nums"
+                    {...form.register('lowStockThreshold', { valueAsNumber: true })}
+                  />
+                  <FieldError message={form.formState.errors.lowStockThreshold?.message} />
+                </div>
+              </div>
+            )}
+
+            {editingProduct && (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="product-low-stock-edit">Low-Stock Threshold</Label>
+                  <Input
+                    id="product-low-stock-edit"
+                    type="number"
+                    min={0}
+                    step={1}
+                    className="font-mono tabular-nums"
+                    {...form.register('lowStockThreshold', { valueAsNumber: true })}
+                  />
+                  <FieldError message={form.formState.errors.lowStockThreshold?.message} />
+                </div>
+
+                <div className="rounded-xl border border-border bg-muted/40 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-medium text-foreground">Stock Control</div>
+                      <div className="text-xs text-muted-foreground">
+                        Available: <span className="font-mono tabular-nums">{editingProduct.stockQuantity}</span> · Threshold:{' '}
+                        <span className="font-mono tabular-nums">{form.watch('lowStockThreshold')}</span>
+                      </div>
+                    </div>
+                    <StockBadge product={editingProduct} />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[120px_1fr]">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="stock-delta">Change</Label>
+                      <Input
+                        id="stock-delta"
+                        type="number"
+                        step={1}
+                        placeholder="+10 / -2"
+                        className="font-mono tabular-nums"
+                        value={stockDelta}
+                        onChange={(e) => setStockDelta(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="stock-reason">Reason</Label>
+                      <Input
+                        id="stock-reason"
+                        placeholder="New batch received / manual recount"
+                        value={stockReason}
+                        onChange={(e) => setStockReason(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAdjustStock}
+                    disabled={adjustStockMutation.isPending}
+                  >
+                    {adjustStockMutation.isPending ? 'Updating…' : 'Apply Stock Change'}
+                  </Button>
+
+                  <div className="space-y-2 border-t border-border pt-3">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                      <History className="h-3.5 w-3.5" />
+                      <span>Stock History</span>
+                    </div>
+                    {adjustmentsQuery.isPending ? (
+                      <p className="text-xs text-muted-foreground">Loading history…</p>
+                    ) : (adjustmentsQuery.data ?? []).length === 0 ? (
+                      <p className="text-xs text-muted-foreground">No stock changes recorded yet.</p>
+                    ) : (
+                      <ul className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                        {(adjustmentsQuery.data ?? []).slice(0, 12).map((adj) => (
+                          <li
+                            key={adj.id}
+                            className="flex items-start justify-between gap-3 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-foreground">{adj.reason}</div>
+                              <div className="text-[11px] text-muted-foreground">
+                                {new Date(adj.createdAt).toLocaleString()} · {adj.source}
+                              </div>
+                            </div>
+                            <span
+                              className={
+                                adj.delta > 0
+                                  ? 'font-mono tabular-nums text-emerald-600 dark:text-emerald-400'
+                                  : 'font-mono tabular-nums text-orange-600 dark:text-orange-400'
+                              }
+                            >
+                              {adj.delta > 0 ? `+${adj.delta}` : adj.delta}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+
             <div className="space-y-1.5">
               <Label htmlFor="product-buyer-summary">
                 Buyer-Facing Summary (Never include internal sourcing details)
@@ -403,10 +598,32 @@ export function ProductsView() {
               <Textarea
                 id="product-internal-note"
                 rows={2}
-                placeholder="Optional internal Google Sheets tab mapping or private delivery bucket reminder."
+                placeholder="Optional internal delivery checklist or spreadsheet reminder."
                 {...form.register('internalFulfillmentNote')}
               />
               <FieldError message={form.formState.errors.internalFulfillmentNote?.message} />
+            </div>
+
+            <div className="rounded-xl border border-dashed border-border p-4 space-y-1.5">
+              <div className="text-xs font-medium text-muted-foreground">Buyer Preview</div>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-foreground">
+                    {previewTitle || 'Untitled product'}
+                  </div>
+                  <p className="line-clamp-2 text-xs text-muted-foreground">
+                    {previewSummary || 'Buyer-facing summary will appear here.'}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-mono text-sm font-semibold tabular-nums text-foreground">
+                    {previewPrice ? `$${previewPrice}` : '$0.00'}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {Number(previewStock) > 0 ? `${previewStock} in stock` : 'Out of stock'}
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center justify-end gap-2 border-t border-border pt-4">

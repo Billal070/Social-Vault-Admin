@@ -31,6 +31,16 @@ export const productFormSchema = z.object({
     .int('Must be a whole number of hours.')
     .min(0, 'Warranty cannot be negative.')
     .max(720, 'Maximum warranty window is 720 hours.'),
+  stockQuantity: z
+    .number({ message: 'Enter a valid stock quantity.' })
+    .int('Stock must be a whole number.')
+    .min(0, 'Stock cannot be negative.')
+    .max(1000000, 'Stock quantity is too large.'),
+  lowStockThreshold: z
+    .number({ message: 'Enter a valid low-stock threshold.' })
+    .int('Threshold must be a whole number.')
+    .min(0, 'Threshold cannot be negative.')
+    .max(10000, 'Threshold is too large.'),
   status: z.enum(['active', 'draft', 'out_of_stock', 'archived']),
   buyerSummary: z
     .string()
@@ -65,6 +75,22 @@ export const categoryFormSchema = z.object({
 });
 
 export type CategoryFormValues = z.infer<typeof categoryFormSchema>;
+
+export const stockAdjustmentSchema = z.object({
+  delta: z
+    .number({ message: 'Enter a valid stock change.' })
+    .int('Stock change must be a whole number.')
+    .min(-1000000, 'Stock change is too large.')
+    .max(1000000, 'Stock change is too large.')
+    .refine((value) => value !== 0, 'Stock change cannot be zero.'),
+  reason: z
+    .string()
+    .trim()
+    .min(3, 'Provide a reason for this stock change.')
+    .max(240, 'Reason must be 240 characters or fewer.'),
+});
+
+export type StockAdjustmentValues = z.infer<typeof stockAdjustmentSchema>;
 
 export const walletAdjustmentSchema = z.object({
   buyerEmail: z.string().trim().email('Enter a valid buyer email address.'),

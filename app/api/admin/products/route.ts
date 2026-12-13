@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
   let query = service
     .from('products')
     .select(
-      'id, title, slug, category_id, platform_name, price_usd_cents, fulfillment_mode, warranty_hours, status, buyer_summary, updated_at, categories!inner(name), product_internal_configs(internal_fulfillment_note)'
+      'id, title, slug, category_id, platform_name, price_usd_cents, fulfillment_mode, warranty_hours, status, buyer_summary, stock_quantity, low_stock_threshold, updated_at, categories!inner(name), product_internal_configs(internal_fulfillment_note)'
     )
     .order('updated_at', { ascending: false });
 
@@ -24,22 +24,13 @@ export async function GET(req: NextRequest) {
     query = query.eq('status', status);
   }
 
-  const [productsRes, stockRes] = await Promise.all([
-    query,
-    service.from('vault_items').select('product_id').eq('status', 'available'),
-  ]);
+  const productsRes = await query;
 
   if (productsRes.error) {
     return NextResponse.json(
       { error: 'DB_ERROR', message: productsRes.error.message },
       { status: 500, headers: NO_STORE_HEADERS }
     );
-  }
-
-  const stockCounts = new Map<string, number>();
-  for (const row of stockRes.data ?? []) {
-    const pid = String(row.product_id);
-    stockCounts.set(pid, (stockCounts.get(pid) ?? 0) + 1);
   }
 
   let items = (productsRes.data ?? []).map((row) => {
@@ -58,7 +49,9 @@ export async function GET(req: NextRequest) {
       priceUsdCents: Number(row.price_usd_cents),
       fulfillmentMode: row.fulfillment_mode as 'credential_vault' | 'private_file' | 'combined',
       warrantyHours: Number(row.warranty_hours),
-      availableStockCount: stockCounts.get(String(row.id)) ?? 0,
+      availableStockCount: Number(row.stock_quantity ?? 0),
+      stockQuantity: Number(row.stock_quantity ?? 0),
+      lowStockThreshold: Number(row.low_stock_threshold ?? 10),
       status: row.status as 'active' | 'draft' | 'out_of_stock' | 'archived',
       buyerSummary: row.buyer_summary as string,
       internalFulfillmentNote:
@@ -164,6 +157,10 @@ export async function POST(req: NextRequest) {
     categoryId = createdCat.id as string;
   }
 
+  const initialStock = Math.max(0, Math.trunc(v.stockQuantity ?? 0));
+  const effectiveStatus =
+    v.status === 'active' && initialStock === 0 ? 'out_of_stock' : v.status;
+
   const { data: product, error: prodErr } = await service
     .from('products')
     .insert({
@@ -174,8 +171,10 @@ export async function POST(req: NextRequest) {
       price_usd_cents: priceUsdCents,
       fulfillment_mode: v.fulfillmentMode,
       warranty_hours: v.warrantyHours,
-      status: v.status,
+      status: effectiveStatus,
       buyer_summary: v.buyerSummary,
+      stock_quantity: initialStock,
+      low_stock_threshold: v.lowStockThreshold,
     })
     .select('*')
     .single();
@@ -185,6 +184,24 @@ export async function POST(req: NextRequest) {
       { error: 'DB_ERROR', message: prodErr?.message ?? 'Failed to create product.' },
       { status: 400, headers: NO_STORE_HEADERS }
     );
+  }
+
+  if (initialStock > 0) {
+    const { error: stockErr } = await service.from('product_stock_adjustments').insert({
+      product_id: product.id,
+      delta: initialStock,
+      quantity_before: 0,
+      quantity_after: initialStock,
+      reason: 'Initial stock entered on product creation',
+      source: 'initial',
+      actor_user_id: auth.owner.userId,
+    });
+    if (stockErr) {
+      return NextResponse.json(
+        { error: 'DB_ERROR', message: stockErr.message },
+        { status: 500, headers: NO_STORE_HEADERS }
+      );
+    }
   }
 
   // Keep internal fulfillment notes isolated in Owner-only product_internal_configs
@@ -222,7 +239,9 @@ export async function POST(req: NextRequest) {
         priceUsdCents,
         fulfillmentMode: product.fulfillment_mode,
         warrantyHours: Number(product.warranty_hours),
-        availableStockCount: 0,
+        availableStockCount: Number(product.stock_quantity),
+        stockQuantity: Number(product.stock_quantity),
+        lowStockThreshold: Number(product.low_stock_threshold),
         status: product.status,
         buyerSummary: product.buyer_summary,
         internalFulfillmentNote: v.internalFulfillmentNote ?? '',

@@ -117,6 +117,7 @@ export async function GET(req: NextRequest) {
         fulfillmentMode: row.fulfillment_mode,
         warrantyHours: Number(row.warranty_hours),
         availableStockCount,
+        stockQuantity: availableStockCount,
         status: row.status,
         buyerSummary: row.buyer_summary,
         internalFulfillmentNote: '',

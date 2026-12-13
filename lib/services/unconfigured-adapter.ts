@@ -82,6 +82,14 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('product update');
   },
 
+  async adjustProductStock() {
+    return notConnectedMutation('stock adjustment');
+  },
+
+  async listStockAdjustments() {
+    return [];
+  },
+
   async listCategories() {
     return emptyPage();
   },

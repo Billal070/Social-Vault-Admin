@@ -95,6 +95,30 @@ export async function PATCH(
     categoryId = createdCat.id as string;
   }
 
+  const { data: existing, error: existingErr } = await service
+    .from('products')
+    .select('stock_quantity')
+    .eq('id', id)
+    .maybeSingle();
+
+  if (existingErr) {
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: existingErr.message },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (!existing) {
+    return NextResponse.json(
+      { error: 'NOT_FOUND', message: 'Product listing not found.' },
+      { status: 404, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const currentStock = Number(existing.stock_quantity ?? 0);
+  const effectiveStatus =
+    v.status === 'active' && currentStock === 0 ? 'out_of_stock' : v.status;
+
   const { data: product, error: prodErr } = await service
     .from('products')
     .update({
@@ -105,8 +129,9 @@ export async function PATCH(
       price_usd_cents: priceUsdCents,
       fulfillment_mode: v.fulfillmentMode,
       warranty_hours: v.warrantyHours,
-      status: v.status,
+      status: effectiveStatus,
       buyer_summary: v.buyerSummary,
+      low_stock_threshold: v.lowStockThreshold,
     })
     .eq('id', id)
     .select('*')
@@ -137,11 +162,7 @@ export async function PATCH(
     );
   }
 
-  const { count: stockCount } = await service
-    .from('vault_items')
-    .select('id', { count: 'exact', head: true })
-    .eq('product_id', product.id)
-    .eq('status', 'available');
+  const stockCount = Number(product.stock_quantity ?? 0);
 
   await writeAuditLog({
     actorUserId: auth.owner.userId,
@@ -171,7 +192,9 @@ export async function PATCH(
         priceUsdCents,
         fulfillmentMode: product.fulfillment_mode,
         warrantyHours: Number(product.warranty_hours),
-        availableStockCount: stockCount ?? 0,
+        availableStockCount: stockCount,
+        stockQuantity: stockCount,
+        lowStockThreshold: Number(product.low_stock_threshold),
         status: product.status,
         buyerSummary: product.buyer_summary,
         internalFulfillmentNote: v.internalFulfillmentNote ?? '',

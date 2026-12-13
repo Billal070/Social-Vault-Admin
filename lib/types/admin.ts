@@ -49,10 +49,26 @@ export interface Product {
   fulfillmentMode: FulfillmentAssetMode;
   warrantyHours: number;
   availableStockCount: number;
+  stockQuantity: number;
+  lowStockThreshold: number;
   status: ProductStatus;
   buyerSummary: string;
   internalFulfillmentNote: string;
   updatedAt: string;
+}
+
+export type StockAdjustmentSource = 'initial' | 'manual' | 'checkout' | 'refund' | 'restore';
+
+export interface StockAdjustment {
+  id: string;
+  productId: string;
+  delta: number;
+  quantityBefore: number;
+  quantityAfter: number;
+  reason: string;
+  source: StockAdjustmentSource;
+  orderId: string | null;
+  createdAt: string;
 }
 
 export interface InventorySyncSource {

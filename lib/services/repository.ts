@@ -20,6 +20,7 @@ import type {
   PlatformSettings,
   Product,
   ProductStatus,
+  StockAdjustment,
   SupportTicket,
   TicketPriority,
   TicketStatus,
@@ -125,6 +126,11 @@ export interface AdminDataRepository {
   listProducts(filters: ProductFilterParams): Promise<PaginatedResult<Product>>;
   createProduct(input: ProductFormValues): Promise<MutationOutcome<Product>>;
   updateProduct(productId: string, input: ProductFormValues): Promise<MutationOutcome<Product>>;
+  adjustProductStock(
+    productId: string,
+    input: { delta: number; reason: string }
+  ): Promise<MutationOutcome<{ stockQuantity: number; status: ProductStatus }>>;
+  listStockAdjustments(productId: string): Promise<StockAdjustment[]>;
   listCategories(filters: CategoryFilterParams): Promise<PaginatedResult<Category>>;
   createCategory(input: CategoryFormValues): Promise<MutationOutcome<Category>>;
   updateCategory(categoryId: string, input: CategoryFormValues): Promise<MutationOutcome<Category>>;

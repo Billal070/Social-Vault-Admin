@@ -25,11 +25,12 @@ import type {
   SupportTicketUpdateValues,
   WalletAdjustmentFormValues,
 } from '@/lib/schemas/admin';
-import type { CouponStatus, CustomerStanding, TicketStatus } from '@/lib/types/admin';
+import type { CouponStatus, CustomerStanding, StockAdjustment, TicketStatus } from '@/lib/types/admin';
 
 export const adminQueryKeys = {
   overview: ['admin', 'overview'] as const,
   products: (filters: ProductFilterParams) => ['admin', 'products', filters] as const,
+  stockAdjustments: (productId: string) => ['admin', 'stock-adjustments', productId] as const,
   categories: (filters: CategoryFilterParams) => ['admin', 'categories', filters] as const,
   syncSources: ['admin', 'inventory-sync-sources'] as const,
   orders: (filters: OrderFilterParams) => ['admin', 'orders', filters] as const,
@@ -58,6 +59,36 @@ export function useProductsQuery(filters: ProductFilterParams) {
   return useQuery({
     queryKey: adminQueryKeys.products(filters),
     queryFn: () => getAdminRepository().listProducts(filters),
+  });
+}
+
+export function useStockAdjustmentsQuery(productId: string | null) {
+  return useQuery({
+    queryKey: adminQueryKeys.stockAdjustments(productId ?? 'none'),
+    queryFn: () => getAdminRepository().listStockAdjustments(productId as string),
+    enabled: Boolean(productId),
+  });
+}
+
+export function useAdjustProductStockMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      productId,
+      delta,
+      reason,
+    }: {
+      productId: string;
+      delta: number;
+      reason: string;
+    }) => getAdminRepository().adjustProductStock(productId, { delta, reason }),
+    onSuccess: (res, variables) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
+        qc.invalidateQueries({ queryKey: adminQueryKeys.stockAdjustments(variables.productId) });
+        qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
+      }
+    },
   });
 }
 

@@ -22,6 +22,7 @@ import type {
   PaginatedResult,
   PlatformSettings,
   Product,
+  StockAdjustment,
   SupportTicket,
   TicketPriority,
   TicketStatus,
@@ -178,6 +179,22 @@ export const serverApiAdminRepository: AdminDataRepository = {
 
   async updateProduct(productId, input) {
     return apiMutate<Product>(`/api/admin/products/${encodeURIComponent(productId)}`, 'PATCH', input);
+  },
+
+  async adjustProductStock(productId, input) {
+    return apiMutate<{ stockQuantity: number; status: Product['status'] }>(
+      `/api/admin/products/${encodeURIComponent(productId)}/stock`,
+      'POST',
+      input
+    );
+  },
+
+  async listStockAdjustments(productId) {
+    const res = await apiGet<{ items: StockAdjustment[] }>(
+      `/api/admin/products/${encodeURIComponent(productId)}/stock`,
+      { items: [] }
+    );
+    return res.items ?? [];
   },
 
   async listCategories(filters) {
