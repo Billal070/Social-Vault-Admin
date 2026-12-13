@@ -92,7 +92,17 @@ export const deliveryTypeFormSchema = z.object({
       if (message) ctx.addIssue({ code: 'custom', message });
     }),
   isEnabled: z.boolean(),
-});
+}).refine(
+  (value) =>
+    !(
+      value.sourceSpreadsheetId === value.templateSpreadsheetId &&
+      value.sourceSheetGid === value.templateSheetGid
+    ),
+  {
+    message: 'Source and Buyer Template must be different spreadsheet tabs.',
+    path: ['templateSheetGid'],
+  }
+);
 
 export type DeliveryTypeFormValues = z.infer<typeof deliveryTypeFormSchema>;
 

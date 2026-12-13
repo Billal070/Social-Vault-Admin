@@ -9,6 +9,10 @@ import {
   writeBackDeliveredSheetRows,
   type DeliveredSheetItemRef,
 } from '@/lib/server/google-sheets';
+import {
+  processPlatformDelivery,
+  retryPlatformTracking,
+} from '@/lib/server/platform-delivery';
 
 export interface ClaimedFulfillmentJob {
   id: string;
@@ -70,6 +74,41 @@ export async function processClaimedFulfillmentJob(
       .maybeSingle();
 
     const buyerEmail = (buyerProfile?.email as string) || 'buyer@socialvault';
+
+    // Platform child-order path. Orders without child orders fall through to
+    // the original single-file pipeline unchanged.
+    const { count: childCount } = await service
+      .from('platform_child_orders')
+      .select('id', { count: 'exact', head: true })
+      .eq('parent_order_id', job.order_id);
+
+    if (job.job_type === 'sheet_writeback_retry' && (childCount ?? 0) > 0) {
+      await retryPlatformTracking(service, job.order_id);
+      await service.rpc('finalize_order_fulfillment', {
+        p_job_id: job.id,
+        p_lease_token: job.lease_token,
+        p_storage_path: job.storage_object_path,
+        p_file_name: null,
+        p_size_bytes: null,
+        p_sha256_checksum: null,
+        p_retention_days: 30,
+      });
+      return {
+        jobId: job.id,
+        orderId: job.order_id,
+        status: 'completed',
+        storagePath: job.storage_object_path,
+        sheetWritebackSynced: 1,
+        sheetWritebackFailed: 0,
+      };
+    }
+
+    if (job.job_type === 'initial_order' && (childCount ?? 0) > 0) {
+      const platformResult = await processPlatformDelivery(service, job);
+      if (platformResult.handled) {
+        return platformResult.outcome;
+      }
+    }
 
     // Load committed allocations + sheet item metadata + product titles
     const { data: allocations, error: allocErr } = await service

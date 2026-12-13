@@ -9,6 +9,28 @@
 export const MAX_COLUMN_MAPPING_ENTRIES = 60;
 export const MAX_COLUMN_NAME_LENGTH = 60;
 
+export interface SheetTabLike {
+  sheetId: number;
+  title: string;
+}
+
+export type StoredTabStatus = 'unknown' | 'found' | 'missing';
+
+/**
+ * Compares a stored numeric GID against live spreadsheet metadata.
+ * `unknown` means no live metadata was loaded yet; never guesses by title.
+ */
+export function evaluateStoredTab(
+  gid: number,
+  tabs: SheetTabLike[] | null | undefined
+): { status: StoredTabStatus; title: string | null } {
+  if (!tabs) return { status: 'unknown', title: null };
+  const match = tabs.find((tab) => Number(tab.sheetId) === Number(gid));
+  return match
+    ? { status: 'found', title: match.title }
+    : { status: 'missing', title: null };
+}
+
 export interface ColumnMappingEntry {
   templateColumn: string;
   sourceColumn: string;

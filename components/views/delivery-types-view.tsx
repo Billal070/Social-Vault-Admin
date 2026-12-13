@@ -42,6 +42,7 @@ import {
 import {
   columnMappingToEntries,
   entriesToColumnMapping,
+  evaluateStoredTab,
   validateColumnMapping,
   type ColumnMappingEntry,
 } from '@/lib/format/delivery';
@@ -279,6 +280,7 @@ export function DeliveryTypesView() {
     const spreadsheetField =
       kind === 'source' ? 'sourceSpreadsheetId' : 'templateSpreadsheetId';
     const gid = form.watch(gidField);
+    const storedTab = evaluateStoredTab(gid, tabs);
 
     return (
       <div className="space-y-3 rounded-xl border border-border p-4">
@@ -302,7 +304,13 @@ export function DeliveryTypesView() {
             id={`${kind}-spreadsheet`}
             className="font-mono text-xs"
             placeholder="1AbC..."
-            {...form.register(spreadsheetField)}
+            {...form.register(spreadsheetField, {
+              onChange: () => {
+                if (kind === 'source') setSourceTabs(null);
+                else setTemplateTabs(null);
+                form.setValue(titleField, '');
+              },
+            })}
           />
           <FieldError message={form.formState.errors[spreadsheetField]?.message} />
         </div>
@@ -336,6 +344,18 @@ export function DeliveryTypesView() {
             <span>Refresh tabs</span>
           </Button>
         </div>
+
+        {storedTab.status === 'missing' && (
+          <p className="text-xs text-amber-600 dark:text-amber-400">
+            Stored GID {gid} no longer exists in this spreadsheet. Pick a tab below and save to
+            remap it.
+          </p>
+        )}
+        {storedTab.status === 'found' && (
+          <p className="text-xs text-emerald-600 dark:text-emerald-400">
+            GID {gid} matched “{storedTab.title}”. Renaming a tab does not break this mapping.
+          </p>
+        )}
 
         {tabs && tabs.length > 0 && (
           <div className="space-y-1.5">

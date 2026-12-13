@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   columnMappingToEntries,
   entriesToColumnMapping,
+  evaluateStoredTab,
   MAX_COLUMN_MAPPING_ENTRIES,
   validateColumnMapping,
 } from './delivery';
@@ -21,6 +22,25 @@ test('column mapping round-trips and trims blank rows', () => {
     Password: 'pass',
   });
   assert.deepEqual(entriesToColumnMapping([{ templateColumn: ' ', sourceColumn: 'x' }]), {});
+});
+
+test('evaluateStoredTab matches by numeric gid, survives renames, and never guesses by title', () => {
+  const tabs = [
+    { sheetId: 0, title: 'Renamed Older Tab' },
+    { sheetId: 1381960373, title: 'ID + BM' },
+  ];
+
+  assert.deepEqual(evaluateStoredTab(1381960373, tabs), {
+    status: 'found',
+    title: 'ID + BM',
+  });
+  assert.deepEqual(evaluateStoredTab(0, tabs), {
+    status: 'found',
+    title: 'Renamed Older Tab',
+  });
+  assert.deepEqual(evaluateStoredTab(999, tabs), { status: 'missing', title: null });
+  // Without live metadata the status is unknown, never a title-based guess.
+  assert.deepEqual(evaluateStoredTab(1381960373, null), { status: 'unknown', title: null });
 });
 
 test('validateColumnMapping accepts empty and well-formed mappings', () => {
