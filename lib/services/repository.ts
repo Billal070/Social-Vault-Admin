@@ -1,4 +1,5 @@
 import type {
+  AnalyticsRangeParams,
   Announcement,
   AuditEventCategory,
   AuditLog,
@@ -122,7 +123,7 @@ export interface FulfillmentSweepResult {
  * or UnconfiguredBackendAdapter during unconfigured local UI preview.
  */
 export interface AdminDataRepository {
-  getOverview(): Promise<DashboardOverviewSummary>;
+  getOverview(range?: AnalyticsRangeParams): Promise<DashboardOverviewSummary>;
   listProducts(filters: ProductFilterParams): Promise<PaginatedResult<Product>>;
   createProduct(input: ProductFormValues): Promise<MutationOutcome<Product>>;
   updateProduct(productId: string, input: ProductFormValues): Promise<MutationOutcome<Product>>;

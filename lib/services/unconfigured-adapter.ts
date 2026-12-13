@@ -66,6 +66,7 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
       openDisputes: [],
       lowStockProducts: [],
       recentAuditLogs: [],
+      analytics: null,
       meta: unconfiguredMeta(),
     };
   },

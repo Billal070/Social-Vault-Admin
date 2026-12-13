@@ -260,6 +260,74 @@ export interface PlatformSettings {
   optionalTwoFactorEnabled: boolean;
 }
 
+export interface AnalyticsRangeParams {
+  from: string;
+  to: string;
+  timezone: string;
+}
+
+export interface OwnerAnalyticsRangeMetrics {
+  revenueUsdCents: number;
+  ordersCount: number;
+  paidOrdersCount: number;
+  deliveredOrdersCount: number;
+  failedDeliveriesCount: number;
+}
+
+export interface OwnerAnalyticsSnapshotMetrics {
+  totalCustomers: number;
+  newCustomersCount: number;
+  pendingDepositsCount: number;
+  pendingDepositsUsdCents: number;
+  pendingOrdersCount: number;
+  walletLiabilityUsdCents: number;
+  availableStockUnits: number;
+  lowStockProductsCount: number;
+  outOfStockProductsCount: number;
+  failedJobsCount: number;
+}
+
+export interface OwnerAnalyticsDailyPoint {
+  date: string;
+  revenueUsdCents: number;
+  ordersCount: number;
+}
+
+export interface OwnerAnalyticsProductPerformance {
+  productId: string;
+  title: string;
+  unitsSold: number;
+  revenueUsdCents: number;
+}
+
+export interface OwnerAnalyticsRecentOrder {
+  id: string;
+  reference: string;
+  buyerEmail: string;
+  totalUsdCents: number;
+  fulfillmentStatus: string;
+  createdAt: string;
+}
+
+export interface OwnerAnalyticsRecentActivity {
+  id: string;
+  type: string;
+  amountUsdCents: number;
+  note: string;
+  buyerEmail: string;
+  createdAt: string;
+}
+
+export interface OwnerAnalytics {
+  range: { from: string; to: string; timezone: string };
+  rangeMetrics: OwnerAnalyticsRangeMetrics;
+  snapshotMetrics: OwnerAnalyticsSnapshotMetrics;
+  dailySeries: OwnerAnalyticsDailyPoint[];
+  productPerformance: OwnerAnalyticsProductPerformance[];
+  recentOrders: OwnerAnalyticsRecentOrder[];
+  recentActivity: OwnerAnalyticsRecentActivity[];
+}
+
 export interface DashboardOverviewSummary {
   grossRevenueUsdCents: number | null;
   pendingCryptoDepositsCount: number | null;
@@ -270,5 +338,6 @@ export interface DashboardOverviewSummary {
   openDisputes: Dispute[];
   lowStockProducts: Product[];
   recentAuditLogs: AuditLog[];
+  analytics: OwnerAnalytics | null;
   meta: BackendResponseMeta;
 }

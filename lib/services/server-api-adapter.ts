@@ -6,6 +6,7 @@ import type {
   TicketMessageItem,
 } from '@/lib/services/repository';
 import type {
+  AnalyticsRangeParams,
   Announcement,
   AuditLog,
   Category,
@@ -151,19 +152,27 @@ function emptyFallback<T>(): PaginatedResult<T> {
  * Live Next.js Server API implementation backed by authenticated /api/admin/* Route Handlers.
  */
 export const serverApiAdminRepository: AdminDataRepository = {
-  async getOverview(): Promise<DashboardOverviewSummary> {
-    return apiGet<DashboardOverviewSummary>('/api/admin/overview', {
-      grossRevenueUsdCents: null,
-      pendingCryptoDepositsCount: null,
-      availableVaultUnitsCount: null,
-      openDisputesAndTicketsCount: null,
-      pendingFulfillmentJobsCount: null,
-      pendingDeposits: [],
-      openDisputes: [],
-      lowStockProducts: [],
-      recentAuditLogs: [],
-      meta: { backendStatus: 'unconfigured', fetchedAt: new Date().toISOString() },
-    });
+  async getOverview(range?: AnalyticsRangeParams): Promise<DashboardOverviewSummary> {
+    return apiGet<DashboardOverviewSummary>(
+      `/api/admin/overview${toQueryString({
+        from: range?.from,
+        to: range?.to,
+        tz: range?.timezone,
+      })}`,
+      {
+        grossRevenueUsdCents: null,
+        pendingCryptoDepositsCount: null,
+        availableVaultUnitsCount: null,
+        openDisputesAndTicketsCount: null,
+        pendingFulfillmentJobsCount: null,
+        pendingDeposits: [],
+        openDisputes: [],
+        lowStockProducts: [],
+        recentAuditLogs: [],
+        analytics: null,
+        meta: { backendStatus: 'unconfigured', fetchedAt: new Date().toISOString() },
+      }
+    );
   },
 
   async listProducts(filters) {

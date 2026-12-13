@@ -6,6 +6,34 @@ export async function GET(req: NextRequest) {
   const auth = await requireOwnerSession(req);
   if (!auth.ok) return auth.response;
 
+  const searchParams = req.nextUrl.searchParams;
+  const to = searchParams.get('to') ?? new Date().toISOString();
+  const from =
+    searchParams.get('from') ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const timezone = searchParams.get('tz')?.trim() || 'UTC';
+
+  const fromMs = Date.parse(from);
+  const toMs = Date.parse(to);
+  const rangeValid =
+    Number.isFinite(fromMs) &&
+    Number.isFinite(toMs) &&
+    toMs > fromMs &&
+    toMs - fromMs <= 366 * 24 * 60 * 60 * 1000;
+  if (!rangeValid) {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: 'Provide a valid date range of 366 days or fewer.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+  } catch {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: 'Unknown timezone.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
   const service = createSupabaseServiceClient();
 
   const [
@@ -16,6 +44,7 @@ export async function GET(req: NextRequest) {
     stockRes,
     auditRes,
     pendingJobsRes,
+    analyticsRes,
   ] = await Promise.all([
     service.rpc('get_owner_dashboard_metrics'),
     service
@@ -51,11 +80,23 @@ export async function GET(req: NextRequest) {
       .from('fulfillment_jobs')
       .select('id', { count: 'exact', head: true })
       .in('status', ['pending', 'failed']),
+    service.rpc('get_owner_analytics', {
+      p_from: from,
+      p_to: to,
+      p_timezone: timezone,
+    }),
   ]);
 
   if (metricsRes.error) {
     return NextResponse.json(
       { error: 'DB_ERROR', message: metricsRes.error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (analyticsRes.error) {
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: analyticsRes.error.message },
       { status: 500, headers: NO_STORE_HEADERS }
     );
   }
@@ -149,6 +190,7 @@ export async function GET(req: NextRequest) {
       openDisputes,
       lowStockProducts,
       recentAuditLogs,
+      analytics: analyticsRes.data ?? null,
       meta: {
         backendStatus: 'connected',
         fetchedAt: new Date().toISOString(),

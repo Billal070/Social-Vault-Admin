@@ -25,7 +25,7 @@ import type {
   SupportTicketUpdateValues,
   WalletAdjustmentFormValues,
 } from '@/lib/schemas/admin';
-import type { CouponStatus, CustomerStanding, StockAdjustment, TicketStatus } from '@/lib/types/admin';
+import type { CouponStatus, CustomerStanding, StockAdjustment, TicketStatus, AnalyticsRangeParams } from '@/lib/types/admin';
 
 export const adminQueryKeys = {
   overview: ['admin', 'overview'] as const,
@@ -48,10 +48,11 @@ export const adminQueryKeys = {
   settings: ['admin', 'platform-settings'] as const,
 };
 
-export function useOverviewQuery() {
+export function useOverviewQuery(range: AnalyticsRangeParams) {
   return useQuery({
-    queryKey: adminQueryKeys.overview,
-    queryFn: () => getAdminRepository().getOverview(),
+    queryKey: [...adminQueryKeys.overview, range] as const,
+    queryFn: () => getAdminRepository().getOverview(range),
+    placeholderData: (previous) => previous,
   });
 }
 
