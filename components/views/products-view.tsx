@@ -195,6 +195,7 @@ export function ProductsView() {
         status: result.data.status as ProductStatus,
       });
       form.setValue('stockQuantity', nextStock);
+      form.setValue('status', result.data.status as ProductStatus);
       setStockDelta('');
       setStockReason('');
       toast.success(`Stock updated to ${nextStock}`);
@@ -282,7 +283,7 @@ export function ProductsView() {
               <StockBadge product={product} />
             </TableCell>
             <TableCell className="text-xs font-medium capitalize text-foreground">
-              {product.status.replace('_', ' ')}
+              {product.status.replace(/_/g, ' ')}
             </TableCell>
             <TableCell className="text-right">
               <Button
