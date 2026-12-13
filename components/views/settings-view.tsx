@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { CheckCircle2, Lock, Save, Shield } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Lock, Save, Shield } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -54,6 +54,15 @@ const READINESS_CHECKS = [
 export function SettingsView() {
   const settingsQuery = usePlatformSettingsQuery();
   const saveMutation = useSavePlatformSettingsMutation();
+
+  const [currentPassword, setCurrentPassword] = React.useState('');
+  const [newPassword, setNewPassword] = React.useState('');
+  const [confirmPassword, setConfirmPassword] = React.useState('');
+  const [showPasswords, setShowPasswords] = React.useState(false);
+  const [passwordError, setPasswordError] = React.useState<string | null>(null);
+  const [passwordSuccess, setPasswordSuccess] = React.useState<string | null>(null);
+  const [changingPassword, setChangingPassword] = React.useState(false);
+  const [revokingSessions, setRevokingSessions] = React.useState(false);
 
   const form = useForm<PlatformSettingsFormValues>({
     resolver: zodResolver(platformSettingsSchema),
@@ -118,6 +127,63 @@ export function SettingsView() {
       toast.error('Failed to save platform settings', {
         description: result.message,
       });
+    }
+  };
+
+  const handleChangePassword = async () => {
+    setPasswordError(null);
+    setPasswordSuccess(null);
+    if (!currentPassword) {
+      setPasswordError('Enter your current password.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError('New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('New passwords do not match.');
+      return;
+    }
+
+    setChangingPassword(true);
+    try {
+      const res = await fetch('/api/admin/account/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+      });
+      const json = (await res.json().catch(() => null)) as { message?: string } | null;
+      if (!res.ok) {
+        setPasswordError(json?.message ?? 'Password could not be changed.');
+        return;
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordSuccess('Password updated. Use it the next time you sign in.');
+      toast.success('Owner password updated');
+    } catch {
+      setPasswordError('Password could not be changed. Check your connection.');
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
+  const handleRevokeOtherSessions = async () => {
+    setRevokingSessions(true);
+    try {
+      const res = await fetch('/api/admin/account/sessions', { method: 'DELETE' });
+      const json = (await res.json().catch(() => null)) as { message?: string } | null;
+      if (!res.ok) {
+        toast.error('Could not sign out other sessions', { description: json?.message });
+        return;
+      }
+      toast.success('All other sessions have been signed out');
+    } catch {
+      toast.error('Could not sign out other sessions. Check your connection.');
+    } finally {
+      setRevokingSessions(false);
     }
   };
 
@@ -400,6 +466,83 @@ export function SettingsView() {
                     form.setValue('optionalTwoFactorEnabled', checked)
                   }
                 />
+              </div>
+
+              <div className="space-y-3 rounded-lg border border-border p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-medium text-foreground">Change Owner Password</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Your current password is verified before the change is saved.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() => setShowPasswords((s) => !s)}
+                  >
+                    {showPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    {showPasswords ? 'Hide' : 'Show'}
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {(
+                    [
+                      { id: 'set-pwd-current', label: 'Current Password', value: currentPassword, set: setCurrentPassword },
+                      { id: 'set-pwd-new', label: 'New Password', value: newPassword, set: setNewPassword },
+                      { id: 'set-pwd-confirm', label: 'Confirm New Password', value: confirmPassword, set: setConfirmPassword },
+                    ] as const
+                  ).map((field) => (
+                    <div key={field.id} className="space-y-1.5">
+                      <Label htmlFor={field.id} className="text-xs">
+                        {field.label}
+                      </Label>
+                      <Input
+                        id={field.id}
+                        type={showPasswords ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={field.value}
+                        onChange={(e) => field.set(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.preventDefault();
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {passwordError && <p className="text-xs text-destructive">{passwordError}</p>}
+                {passwordSuccess && <p className="text-xs text-primary">{passwordSuccess}</p>}
+
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={changingPassword}
+                  onClick={handleChangePassword}
+                >
+                  {changingPassword ? 'Updating…' : 'Update Password'}
+                </Button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3">
+                <div className="pr-4">
+                  <p className="text-xs font-medium text-foreground">Other Signed-In Sessions</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Sign out every other device and browser except this one.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={revokingSessions}
+                  onClick={handleRevokeOtherSessions}
+                >
+                  {revokingSessions ? 'Signing out…' : 'Sign Out Other Sessions'}
+                </Button>
               </div>
             </div>
           </TabsContent>
