@@ -40,24 +40,14 @@ export interface DeliveryType {
   sourceSpreadsheetId: string;
   sourceSheetGid: number;
   sourceSheetTitle: string | null;
-  templateSpreadsheetId: string;
-  templateSheetGid: number;
+  templateSpreadsheetId: string | null;
+  templateSheetGid: number | null;
   templateSheetTitle: string | null;
   columnMapping: Record<string, string>;
   isEnabled: boolean;
   productCount: number;
   createdAt: string;
   updatedAt: string;
-  ingestion?: DeliveryTypeIngestion;
-}
-
-export interface DeliveryTypeIngestion {
-  syncSourceId: string | null;
-  isEnabled: boolean;
-  status: string;
-  lastSyncedAt: string | null;
-  lastError: string | null;
-  availableCount: number;
 }
 
 export interface Category {

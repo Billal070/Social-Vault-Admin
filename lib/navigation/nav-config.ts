@@ -58,11 +58,11 @@ export const ADMIN_NAV_SECTIONS: NavSectionConfig[] = [
         description: 'Extensible platform and category taxonomy',
       },
       {
-        label: 'Delivery Types',
+        label: 'Account Types',
         href: '/delivery-types',
         icon: TableProperties,
         section: 'Catalog & Inventory',
-        description: 'Shared spreadsheet delivery mappings, tab GIDs, and column routing',
+        description: 'Inventory tab GIDs, explicit platforms and product assignment',
       },
     ],
   },

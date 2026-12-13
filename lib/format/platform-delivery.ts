@@ -294,3 +294,269 @@ export function planTrackingWrites(input: {
 
   return { missingHeaders, values, fills, unresolved, latestRowNumber };
 }
+
+// ============================================================================
+// Direct Google Sheets FIFO (fingerprint-based, no record-ID column)
+// ============================================================================
+
+const TRACKING_SET = new Set<string>(TRACKING_COLUMNS.map((column) => column.toUpperCase()));
+
+export function trackingIndexes(
+  headers: string[]
+): Partial<Record<TrackingColumn, number>> {
+  const normalized = headers.map((header) => String(header ?? '').trim().toUpperCase());
+  const indexes: Partial<Record<TrackingColumn, number>> = {};
+  for (const column of TRACKING_COLUMNS) {
+    const index = normalized.indexOf(column);
+    if (index >= 0) indexes[column] = index;
+  }
+  return indexes;
+}
+
+/**
+ * Drops the four mutable tracking columns so fingerprints and Buyer XLSX
+ * output never depend on delivery state.
+ */
+export function accountHeadersAndValues(
+  headers: string[],
+  values: string[]
+): { headers: string[]; values: string[] } {
+  const keptHeaders: string[] = [];
+  const keptValues: string[] = [];
+  headers.forEach((header, index) => {
+    if (TRACKING_SET.has(String(header ?? '').trim().toUpperCase())) return;
+    keptHeaders.push(header);
+    keptValues.push(String(values[index] ?? ''));
+  });
+  return { headers: keptHeaders, values: keptValues };
+}
+
+export interface FingerprintedRow {
+  rowNumber: number;
+  values: string[];
+  fingerprint: string;
+}
+
+export interface FifoSelection {
+  selected: FingerprintedRow[];
+  insufficient: boolean;
+  available: number;
+  required: number;
+  skippedUnknownStatus: number;
+}
+
+/**
+ * Top-to-bottom FIFO selection. Blank DELIVERY STATUS is available;
+ * PROCESSING and DELIVERED are skipped; any other non-blank status is skipped
+ * safely and reported.
+ */
+export function selectFifoRows(input: {
+  headers: string[];
+  rows: FingerprintedRow[];
+  quantity: number;
+}): FifoSelection {
+  const statusIndex = trackingIndexes(input.headers)['DELIVERY STATUS'];
+  const required = Math.max(0, Math.trunc(input.quantity));
+  const availableRows: FingerprintedRow[] = [];
+  let skippedUnknownStatus = 0;
+
+  for (const row of input.rows) {
+    const status =
+      statusIndex === undefined
+        ? ''
+        : String(row.values[statusIndex] ?? '').trim().toUpperCase();
+
+    if (!status) {
+      availableRows.push(row);
+      continue;
+    }
+    if (status === 'PROCESSING' || status === 'DELIVERED') continue;
+    skippedUnknownStatus += 1;
+  }
+
+  return {
+    selected: availableRows.slice(0, required),
+    insufficient: availableRows.length < required,
+    available: availableRows.length,
+    required,
+    skippedUnknownStatus,
+  };
+}
+
+/**
+ * Claims selected rows through a callback (the DB unique reservation).
+ * A lost race moves on to the next candidate, so two workers never reserve the
+ * same source row.
+ */
+export async function claimFifoRows(input: {
+  candidates: FingerprintedRow[];
+  quantity: number;
+  claim: (row: FingerprintedRow) => Promise<boolean>;
+}): Promise<{ claimed: FingerprintedRow[]; insufficient: boolean }> {
+  const claimed: FingerprintedRow[] = [];
+  for (const row of input.candidates) {
+    if (claimed.length >= input.quantity) break;
+    if (await input.claim(row)) claimed.push(row);
+  }
+  return { claimed, insufficient: claimed.length < input.quantity };
+}
+
+export interface ReservationWrite {
+  fingerprint: string;
+  childReference: string;
+  buyerEmail: string;
+}
+
+export interface DeliveryWrite {
+  fingerprint: string;
+  deliveredAt: string;
+}
+
+export interface TrackingWritePlan {
+  missingHeaders: Array<{ columnIndex: number; header: TrackingColumn }>;
+  values: TrackingValueUpdate[];
+  unresolved: Array<{ fingerprint: string; reason: string }>;
+}
+
+function trackingHeaderPlan(headers: string[]): {
+  headers: string[];
+  missingHeaders: TrackingWritePlan['missingHeaders'];
+  indexes: Partial<Record<TrackingColumn, number>>;
+} {
+  const nextHeaders = [...headers];
+  const normalized = nextHeaders.map((header) => String(header ?? '').trim().toUpperCase());
+  const missingHeaders: TrackingWritePlan['missingHeaders'] = [];
+  const indexes: Partial<Record<TrackingColumn, number>> = {};
+
+  for (const column of TRACKING_COLUMNS) {
+    let index = normalized.indexOf(column);
+    if (index < 0) {
+      index = nextHeaders.length;
+      nextHeaders.push(column);
+      normalized.push(column);
+      missingHeaders.push({ columnIndex: index, header: column });
+    }
+    indexes[column] = index;
+  }
+  return { headers: nextHeaders, missingHeaders, indexes };
+}
+
+function matchByFingerprint(
+  rows: FingerprintedRow[],
+  fingerprint: string
+): { row: FingerprintedRow | null; reason?: string } {
+  const matches = rows.filter((row) => row.fingerprint === fingerprint);
+  if (matches.length === 1) return { row: matches[0] };
+  return {
+    row: null,
+    reason:
+      matches.length === 0
+        ? 'Source row fingerprint not found (row moved, edited or deleted).'
+        : `Source row fingerprint matched ${matches.length} rows.`,
+  };
+}
+
+/** Reserve: PROCESSING + child reference + Buyer email, DELIVERED AT untouched. */
+export function planReservationWrites(input: {
+  headers: string[];
+  rows: FingerprintedRow[];
+  reservations: ReservationWrite[];
+}): TrackingWritePlan {
+  const { missingHeaders, indexes } = trackingHeaderPlan(input.headers);
+  const values: TrackingValueUpdate[] = [];
+  const unresolved: TrackingWritePlan['unresolved'] = [];
+
+  for (const reservation of input.reservations) {
+    const match = matchByFingerprint(input.rows, reservation.fingerprint);
+    if (!match.row) {
+      unresolved.push({ fingerprint: reservation.fingerprint, reason: match.reason as string });
+      continue;
+    }
+    values.push(
+      { rowNumber: match.row.rowNumber, columnIndex: indexes['DELIVERY STATUS'] as number, value: 'PROCESSING' },
+      { rowNumber: match.row.rowNumber, columnIndex: indexes['ORDER ID'] as number, value: reservation.childReference },
+      { rowNumber: match.row.rowNumber, columnIndex: indexes['BUYER EMAIL'] as number, value: reservation.buyerEmail }
+    );
+  }
+
+  return { missingHeaders, values, unresolved };
+}
+
+/** Deliver: DELIVERED + timestamp. An existing later timestamp is never lowered. */
+export function planDeliveryWrites(input: {
+  headers: string[];
+  rows: FingerprintedRow[];
+  deliveries: DeliveryWrite[];
+}): TrackingWritePlan {
+  const { missingHeaders, indexes } = trackingHeaderPlan(input.headers);
+  const values: TrackingValueUpdate[] = [];
+  const unresolved: TrackingWritePlan['unresolved'] = [];
+  const deliveredAtIndex = indexes['DELIVERED AT'] as number;
+
+  for (const delivery of input.deliveries) {
+    const match = matchByFingerprint(input.rows, delivery.fingerprint);
+    if (!match.row) {
+      unresolved.push({ fingerprint: delivery.fingerprint, reason: match.reason as string });
+      continue;
+    }
+    const existing = String(match.row.values[deliveredAtIndex] ?? '').trim();
+    const effective =
+      existing && Date.parse(existing) > Date.parse(delivery.deliveredAt)
+        ? existing
+        : delivery.deliveredAt;
+    values.push(
+      { rowNumber: match.row.rowNumber, columnIndex: indexes['DELIVERY STATUS'] as number, value: 'DELIVERED' },
+      { rowNumber: match.row.rowNumber, columnIndex: deliveredAtIndex, value: effective }
+    );
+  }
+
+  return { missingHeaders, values, unresolved };
+}
+
+/**
+ * Fills every durably delivered row light green and only the durable latest
+ * row dark green. An old retry passes the same durable latest fingerprint, so
+ * it cannot promote itself.
+ */
+export function planHighlightFills(input: {
+  rows: FingerprintedRow[];
+  deliveredFingerprints: string[];
+  latestFingerprint: string | null;
+}): TrackingFill[] {
+  const delivered = new Set(input.deliveredFingerprints);
+  const fills: TrackingFill[] = [];
+  for (const row of input.rows) {
+    if (!delivered.has(row.fingerprint)) continue;
+    fills.push({
+      rowNumber: row.rowNumber,
+      tone: row.fingerprint === input.latestFingerprint ? 'latest' : 'delivered',
+    });
+  }
+  return fills;
+}
+
+/** Release: clear the reservation cells, leaving DELIVERED AT untouched. */
+export function planReleaseWrites(input: {
+  headers: string[];
+  rows: FingerprintedRow[];
+  fingerprints: string[];
+}): TrackingWritePlan {
+  const indexes = trackingIndexes(input.headers);
+  const values: TrackingValueUpdate[] = [];
+  const unresolved: TrackingWritePlan['unresolved'] = [];
+
+  for (const fingerprint of input.fingerprints) {
+    const match = matchByFingerprint(input.rows, fingerprint);
+    if (!match.row) {
+      unresolved.push({ fingerprint, reason: match.reason as string });
+      continue;
+    }
+    (['DELIVERY STATUS', 'ORDER ID', 'BUYER EMAIL'] as TrackingColumn[]).forEach((column) => {
+      const columnIndex = indexes[column];
+      if (columnIndex === undefined) return;
+      values.push({ rowNumber: match.row!.rowNumber, columnIndex, value: '' });
+    });
+  }
+
+  return { missingHeaders: [], values, unresolved };
+}

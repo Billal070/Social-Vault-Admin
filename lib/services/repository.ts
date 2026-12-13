@@ -166,6 +166,7 @@ export interface AdminDataRepository {
     deliveryTypeId: string,
     isEnabled: boolean
   ): Promise<MutationOutcome<{ id: string; isEnabled: boolean }>>;
+  deleteDeliveryType(deliveryTypeId: string): Promise<MutationOutcome<{ id: string }>>;
   listDeliveryTypeSheetTabs(spreadsheetId: string): Promise<DeliverySheetTab[]>;
   listOrders(filters: OrderFilterParams): Promise<PaginatedResult<Order>>;
   runFulfillmentSweep(orderId?: string): Promise<MutationOutcome<FulfillmentSweepResult>>;

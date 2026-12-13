@@ -3,16 +3,7 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import {
-  Database,
-  Loader2,
-  Pencil,
-  Plus,
-  Power,
-  RefreshCw,
-  TableProperties,
-  Trash2,
-} from 'lucide-react';
+import { Loader2, Pencil, Plus, Power, RefreshCw, TableProperties, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,29 +31,30 @@ import {
   SearchInput,
   SegmentedFilter,
 } from '@/components/admin/shared';
-import {
-  columnMappingToEntries,
-  entriesToColumnMapping,
-  evaluateStoredTab,
-  validateColumnMapping,
-  type ColumnMappingEntry,
-} from '@/lib/format/delivery';
+import { evaluateStoredTab } from '@/lib/format/delivery';
 import {
   useCreateDeliveryTypeMutation,
+  useDeleteDeliveryTypeMutation,
   useDeliveryTypesQuery,
   useSetDeliveryTypeEnabledMutation,
   useUpdateDeliveryTypeMutation,
 } from '@/lib/queries/admin-queries';
 import { deliveryTypeFormSchema, type DeliveryTypeFormValues } from '@/lib/schemas/admin';
 import { getAdminRepository } from '@/lib/services/unconfigured-adapter';
-import { DeliveryTypeIngestionSheet } from '@/components/views/delivery-type-ingestion-sheet';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import type { DeliverySheetTab, DeliveryType } from '@/lib/types/admin';
 
 const COLUMNS = [
-  { key: 'type', label: 'Delivery Type' },
+  { key: 'type', label: 'Account Type' },
   { key: 'platform', label: 'Platform' },
-  { key: 'source', label: 'Inventory Source Tab' },
-  { key: 'template', label: 'Buyer Template Tab' },
+  { key: 'source', label: 'Source Tab' },
   { key: 'products', label: 'Products', align: 'right' as const },
   { key: 'status', label: 'Status' },
   { key: 'actions', label: 'Actions', align: 'right' as const },
@@ -81,10 +73,6 @@ const DEFAULT_VALUES: DeliveryTypeFormValues = {
   sourceSpreadsheetId: '',
   sourceSheetGid: 0,
   sourceSheetTitle: '',
-  templateSpreadsheetId: '',
-  templateSheetGid: 0,
-  templateSheetTitle: '',
-  columnMapping: {},
   isEnabled: true,
 };
 
@@ -109,17 +97,16 @@ export function DeliveryTypesView() {
   const [enabledFilter, setEnabledFilter] = React.useState<EnabledFilter>('all');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<DeliveryType | null>(null);
-  const [ingestionType, setIngestionType] = React.useState<DeliveryType | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<DeliveryType | null>(null);
 
   const [sourceTabs, setSourceTabs] = React.useState<DeliverySheetTab[] | null>(null);
-  const [templateTabs, setTemplateTabs] = React.useState<DeliverySheetTab[] | null>(null);
-  const [loadingTabs, setLoadingTabs] = React.useState<'source' | 'template' | null>(null);
-  const [mappingRows, setMappingRows] = React.useState<ColumnMappingEntry[]>([]);
+  const [loadingTabs, setLoadingTabs] = React.useState(false);
 
   const { data, isPending } = useDeliveryTypesQuery();
   const createMutation = useCreateDeliveryTypeMutation();
   const updateMutation = useUpdateDeliveryTypeMutation();
   const toggleMutation = useSetDeliveryTypeEnabledMutation();
+  const deleteMutation = useDeleteDeliveryTypeMutation();
 
   const form = useForm<DeliveryTypeFormValues>({
     resolver: zodResolver(deliveryTypeFormSchema),
@@ -128,69 +115,38 @@ export function DeliveryTypesView() {
 
   const isSaving = createMutation.isPending || updateMutation.isPending;
 
-  const mappingError = React.useMemo(() => {
-    const filled = mappingRows.filter(
-      (row) => row.templateColumn.trim() || row.sourceColumn.trim()
-    );
-    if (filled.some((row) => !row.templateColumn.trim() || !row.sourceColumn.trim())) {
-      return 'Each mapping row needs both a template column and a source column.';
-    }
-    const keys = filled.map((row) => row.templateColumn.trim().toLowerCase());
-    if (new Set(keys).size !== keys.length) {
-      return 'Duplicate template column in the mapping.';
-    }
-    return validateColumnMapping(entriesToColumnMapping(filled));
-  }, [mappingRows]);
-
   const openCreate = () => {
     setEditing(null);
-    setMappingRows([]);
     setSourceTabs(null);
-    setTemplateTabs(null);
     form.reset(DEFAULT_VALUES);
     setDrawerOpen(true);
   };
 
   const openEdit = (deliveryType: DeliveryType) => {
     setEditing(deliveryType);
-    setMappingRows(columnMappingToEntries(deliveryType.columnMapping));
     setSourceTabs(null);
-    setTemplateTabs(null);
     form.reset({
       label: deliveryType.label,
       platform: deliveryType.platform,
       sourceSpreadsheetId: deliveryType.sourceSpreadsheetId,
       sourceSheetGid: deliveryType.sourceSheetGid,
       sourceSheetTitle: deliveryType.sourceSheetTitle ?? '',
-      templateSpreadsheetId: deliveryType.templateSpreadsheetId,
-      templateSheetGid: deliveryType.templateSheetGid,
-      templateSheetTitle: deliveryType.templateSheetTitle ?? '',
-      columnMapping: deliveryType.columnMapping,
       isEnabled: deliveryType.isEnabled,
     });
     setDrawerOpen(true);
   };
 
-  const updateMappingRows = (rows: ColumnMappingEntry[]) => {
-    setMappingRows(rows);
-    form.setValue('columnMapping', entriesToColumnMapping(rows), { shouldValidate: true });
-  };
-
-  const loadTabs = async (kind: 'source' | 'template') => {
-    const spreadsheetId = form
-      .getValues(kind === 'source' ? 'sourceSpreadsheetId' : 'templateSpreadsheetId')
-      .trim();
+  const loadTabs = async () => {
+    const spreadsheetId = form.getValues('sourceSpreadsheetId').trim();
     if (spreadsheetId.length < 10) {
       toast.error('Enter a valid Google Spreadsheet ID first.');
       return;
     }
 
-    setLoadingTabs(kind);
+    setLoadingTabs(true);
     try {
       const tabs = await getAdminRepository().listDeliveryTypeSheetTabs(spreadsheetId);
-      if (kind === 'source') setSourceTabs(tabs);
-      else setTemplateTabs(tabs);
-
+      setSourceTabs(tabs);
       if (tabs.length === 0) {
         toast.info('No tabs were returned. Check sharing or Google credentials.');
       } else {
@@ -201,34 +157,20 @@ export function DeliveryTypesView() {
         description: err instanceof Error ? err.message : 'Google Sheets request failed.',
       });
     } finally {
-      setLoadingTabs(null);
+      setLoadingTabs(false);
     }
   };
 
-  const pickTab = (kind: 'source' | 'template', rawGid: string) => {
-    const tabs = kind === 'source' ? sourceTabs : templateTabs;
-    const tab = tabs?.find((item) => String(item.sheetId) === rawGid);
-    const gid = Number(rawGid);
-    if (kind === 'source') {
-      form.setValue('sourceSheetGid', gid, { shouldValidate: true });
-      form.setValue('sourceSheetTitle', tab?.title ?? '', { shouldValidate: true });
-    } else {
-      form.setValue('templateSheetGid', gid, { shouldValidate: true });
-      form.setValue('templateSheetTitle', tab?.title ?? '', { shouldValidate: true });
-    }
+  const pickTab = (rawGid: string) => {
+    const tab = sourceTabs?.find((item) => String(item.sheetId) === rawGid);
+    form.setValue('sourceSheetGid', Number(rawGid), { shouldValidate: true });
+    form.setValue('sourceSheetTitle', tab?.title ?? '', { shouldValidate: true });
   };
 
   const onSubmit = async (values: DeliveryTypeFormValues) => {
-    if (mappingError) {
-      toast.error(mappingError);
-      return;
-    }
-
     const payload: DeliveryTypeFormValues = {
       ...values,
       sourceSheetTitle: values.sourceSheetTitle?.trim() || '',
-      templateSheetTitle: values.templateSheetTitle?.trim() || '',
-      columnMapping: entriesToColumnMapping(mappingRows),
     };
 
     const result = editing
@@ -236,13 +178,13 @@ export function DeliveryTypesView() {
       : await createMutation.mutateAsync(payload);
 
     if (result.ok) {
-      toast.success(editing ? 'Delivery Type updated' : 'Delivery Type created');
+      toast.success(editing ? 'Account Type updated' : 'Account Type created');
       setDrawerOpen(false);
       setEditing(null);
     } else if (result.code === 'BACKEND_NOT_CONNECTED') {
       toast.info('Live data is unavailable', { description: result.message });
     } else {
-      toast.error(editing ? 'Failed to update Delivery Type' : 'Failed to create Delivery Type', {
+      toast.error(editing ? 'Failed to update Account Type' : 'Failed to create Account Type', {
         description: result.message,
       });
     }
@@ -271,27 +213,19 @@ export function DeliveryTypesView() {
     return (
       item.label.toLowerCase().includes(needle) ||
       item.platform.toLowerCase().includes(needle) ||
-      String(item.sourceSheetGid).includes(needle) ||
-      String(item.templateSheetGid).includes(needle)
+      String(item.sourceSheetGid).includes(needle)
     );
   });
 
-  const renderTabPicker = (kind: 'source' | 'template') => {
-    const tabs = kind === 'source' ? sourceTabs : templateTabs;
-    const gidField = kind === 'source' ? 'sourceSheetGid' : 'templateSheetGid';
-    const titleField = kind === 'source' ? 'sourceSheetTitle' : 'templateSheetTitle';
-    const spreadsheetField =
-      kind === 'source' ? 'sourceSpreadsheetId' : 'templateSpreadsheetId';
-    const gid = form.watch(gidField);
-    const storedTab = evaluateStoredTab(gid, tabs);
+  const renderSourceTabPicker = () => {
+    const gid = form.watch('sourceSheetGid');
+    const storedTab = evaluateStoredTab(gid, sourceTabs);
 
     return (
       <div className="space-y-3 rounded-xl border border-border p-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <div className="text-sm font-medium text-foreground">
-              {kind === 'source' ? 'Inventory Source Tab' : 'Buyer Template Tab'}
-            </div>
+            <div className="text-sm font-medium text-foreground">Source Account Tab</div>
             <div className="text-xs text-muted-foreground">
               gid identifies the tab. Renaming a tab never breaks routing.
             </div>
@@ -302,44 +236,43 @@ export function DeliveryTypesView() {
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor={`${kind}-spreadsheet`}>Spreadsheet ID</Label>
+          <Label htmlFor="source-spreadsheet">Spreadsheet ID</Label>
           <Input
-            id={`${kind}-spreadsheet`}
+            id="source-spreadsheet"
             className="font-mono text-xs"
             placeholder="1AbC..."
-            {...form.register(spreadsheetField, {
+            {...form.register('sourceSpreadsheetId', {
               onChange: () => {
-                if (kind === 'source') setSourceTabs(null);
-                else setTemplateTabs(null);
-                form.setValue(titleField, '');
+                setSourceTabs(null);
+                form.setValue('sourceSheetTitle', '');
               },
             })}
           />
-          <FieldError message={form.formState.errors[spreadsheetField]?.message} />
+          <FieldError message={form.formState.errors.sourceSpreadsheetId?.message} />
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <div className="w-full space-y-1.5 sm:max-w-[180px]">
-            <Label htmlFor={`${kind}-gid`}>Tab GID</Label>
+            <Label htmlFor="source-gid">Tab GID</Label>
             <Input
-              id={`${kind}-gid`}
+              id="source-gid"
               type="number"
               min={0}
               step={1}
               className="font-mono tabular-nums"
-              {...form.register(gidField, { valueAsNumber: true })}
+              {...form.register('sourceSheetGid', { valueAsNumber: true })}
             />
-            <FieldError message={form.formState.errors[gidField]?.message} />
+            <FieldError message={form.formState.errors.sourceSheetGid?.message} />
           </div>
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="h-9"
-            onClick={() => loadTabs(kind)}
-            disabled={loadingTabs === kind}
+            onClick={() => loadTabs()}
+            disabled={loadingTabs}
           >
-            {loadingTabs === kind ? (
+            {loadingTabs ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <RefreshCw className="h-4 w-4" />
@@ -360,15 +293,15 @@ export function DeliveryTypesView() {
           </p>
         )}
 
-        {tabs && tabs.length > 0 && (
+        {sourceTabs && sourceTabs.length > 0 && (
           <div className="space-y-1.5">
             <Label>Detected tab</Label>
-            <Select value={String(gid)} onValueChange={(value) => pickTab(kind, value)}>
+            <Select value={String(gid)} onValueChange={(value) => pickTab(value)}>
               <SelectTrigger aria-label="Detected tab">
                 <SelectValue placeholder="Select a tab" />
               </SelectTrigger>
               <SelectContent>
-                {tabs.map((tab) => (
+                {sourceTabs.map((tab) => (
                   <SelectItem key={tab.sheetId} value={String(tab.sheetId)}>
                     {tabLabel(tab)}
                   </SelectItem>
@@ -377,15 +310,6 @@ export function DeliveryTypesView() {
             </Select>
           </div>
         )}
-
-        <div className="space-y-1.5">
-          <Label htmlFor={`${kind}-title`}>Tab Title (display only)</Label>
-          <Input
-            id={`${kind}-title`}
-            placeholder="Captured when you pick a tab"
-            {...form.register(titleField)}
-          />
-        </div>
       </div>
     );
   };
@@ -393,12 +317,12 @@ export function DeliveryTypesView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Delivery Types"
-        description="Shared spreadsheet delivery mappings: platform, source tab GID, buyer template tab GID, and column routing. Many products can use one Delivery Type."
+        title="Account Types"
+        description="Each Account Type maps one Inventory tab GID to an explicit platform. Products choose the Account Type; fulfillment reads that tab directly."
         actions={
           <Button type="button" size="sm" className="h-9" onClick={openCreate}>
             <Plus className="h-4 w-4" />
-            <span>New Delivery Type</span>
+            <span>New Account Type</span>
           </Button>
         }
       />
@@ -423,16 +347,16 @@ export function DeliveryTypesView() {
         isLoading={isPending}
         isEmpty={items.length === 0}
         emptyIcon={TableProperties}
-        emptyTitle={isConnected ? 'No Delivery Types yet' : 'Delivery Types are unavailable'}
+        emptyTitle={isConnected ? 'No Account Types yet' : 'Account Types are unavailable'}
         emptyDescription={
           isConnected
-            ? 'Create a Delivery Type to route a product to its inventory and template tabs.'
-            : 'Connect the Supabase backend to manage production Delivery Types.'
+            ? 'Create an Account Type by selecting a source tab GID and a platform.'
+            : 'Connect the Supabase backend to manage production Account Types.'
         }
         emptyAction={
           <Button type="button" variant="outline" size="sm" onClick={openCreate}>
             <Plus className="h-4 w-4" />
-            <span>Create Delivery Type</span>
+            <span>Create Account Type</span>
           </Button>
         }
       >
@@ -441,13 +365,7 @@ export function DeliveryTypesView() {
             <TableCell>
               <div className="font-medium text-foreground">{deliveryType.label}</div>
               <div className="text-[11px] text-muted-foreground">
-                {Object.keys(deliveryType.columnMapping).length} column mapping
-                {Object.keys(deliveryType.columnMapping).length === 1 ? '' : 's'}
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                {deliveryType.ingestion?.syncSourceId
-                  ? `Ingestion: ${deliveryType.ingestion.availableCount} available · ${deliveryType.ingestion.status}`
-                  : 'Ingestion: not connected'}
+                Spreadsheet inventory · FIFO by tab order
               </div>
             </TableCell>
             <TableCell className="text-xs capitalize text-muted-foreground">
@@ -455,9 +373,6 @@ export function DeliveryTypesView() {
             </TableCell>
             <TableCell className="max-w-[220px] truncate font-mono text-[11px] text-muted-foreground">
               {gidLabel(deliveryType.sourceSheetGid, deliveryType.sourceSheetTitle)}
-            </TableCell>
-            <TableCell className="max-w-[220px] truncate font-mono text-[11px] text-muted-foreground">
-              {gidLabel(deliveryType.templateSheetGid, deliveryType.templateSheetTitle)}
             </TableCell>
             <TableCell className="text-right font-mono text-xs tabular-nums">
               {deliveryType.productCount}
@@ -475,16 +390,6 @@ export function DeliveryTypesView() {
             </TableCell>
             <TableCell className="text-right">
               <div className="flex items-center justify-end gap-1.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 px-2.5 text-xs"
-                  onClick={() => setIngestionType(deliveryType)}
-                >
-                  <Database className="h-3.5 w-3.5" />
-                  <span>Inventory</span>
-                </Button>
                 <Button
                   type="button"
                   variant="outline"
@@ -506,6 +411,17 @@ export function DeliveryTypesView() {
                   <Power className="h-3.5 w-3.5" />
                   <span>{deliveryType.isEnabled ? 'Deactivate' : 'Activate'}</span>
                 </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs text-destructive hover:text-destructive"
+                  onClick={() => setDeleteTarget(deliveryType)}
+                  disabled={deleteMutation.isPending}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete</span>
+                </Button>
               </div>
             </TableCell>
           </TableRow>
@@ -516,11 +432,11 @@ export function DeliveryTypesView() {
         <SheetContent side="right" className="sm:max-w-2xl overflow-y-auto">
           <SheetHeader>
             <SheetTitle>
-              {editing ? 'Edit Delivery Type' : 'Create Delivery Type'}
+              {editing ? 'Edit Account Type' : 'Create Account Type'}
             </SheetTitle>
             <SheetDescription>
-              Platform is explicit configuration, never inferred from a product name. GIDs route
-              delivery; tab titles are display labels only.
+              Platform is explicit configuration, never inferred from a product name. The numeric
+              GID routes delivery; tab titles are display labels only.
             </SheetDescription>
           </SheetHeader>
 
@@ -560,84 +476,7 @@ export function DeliveryTypesView() {
               </div>
             </div>
 
-            {renderTabPicker('source')}
-            {renderTabPicker('template')}
-
-            <div className="space-y-3 rounded-xl border border-border p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="text-sm font-medium text-foreground">Column Mapping</div>
-                  <div className="text-xs text-muted-foreground">
-                    Buyer template header → Inventory source header. Optional; stored per
-                    Delivery Type.
-                  </div>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-8"
-                  onClick={() =>
-                    updateMappingRows([
-                      ...mappingRows,
-                      { templateColumn: '', sourceColumn: '' },
-                    ])
-                  }
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Add row</span>
-                </Button>
-              </div>
-
-              {mappingRows.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No column mapping configured. Empty mapping is valid.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {mappingRows.map((row, index) => (
-                    <div
-                      key={index}
-                      className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]"
-                    >
-                      <Input
-                        aria-label={`Template column ${index + 1}`}
-                        placeholder="Template column"
-                        value={row.templateColumn}
-                        onChange={(event) => {
-                          const next = [...mappingRows];
-                          next[index] = { ...next[index], templateColumn: event.target.value };
-                          updateMappingRows(next);
-                        }}
-                      />
-                      <Input
-                        aria-label={`Source column ${index + 1}`}
-                        placeholder="Source column"
-                        value={row.sourceColumn}
-                        onChange={(event) => {
-                          const next = [...mappingRows];
-                          next[index] = { ...next[index], sourceColumn: event.target.value };
-                          updateMappingRows(next);
-                        }}
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-9 px-2.5"
-                        aria-label={`Remove mapping row ${index + 1}`}
-                        onClick={() =>
-                          updateMappingRows(mappingRows.filter((_, i) => i !== index))
-                        }
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <FieldError message={mappingError ?? undefined} />
-            </div>
+            {renderSourceTabPicker()}
 
             <div className="flex items-center justify-between gap-3 rounded-xl border border-border p-4">
               <div>
@@ -667,20 +506,54 @@ export function DeliveryTypesView() {
                 Cancel
               </Button>
               <Button type="submit" disabled={isSaving}>
-                {isSaving ? 'Saving…' : editing ? 'Save Changes' : 'Create Delivery Type'}
+                {isSaving ? 'Saving…' : editing ? 'Save Changes' : 'Create Account Type'}
               </Button>
             </div>
           </form>
         </SheetContent>
       </Sheet>
 
-      <DeliveryTypeIngestionSheet
-        deliveryType={ingestionType}
-        open={Boolean(ingestionType)}
+      <Dialog
+        open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
-          if (!open) setIngestionType(null);
+          if (!open) setDeleteTarget(null);
         }}
-      />
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Account Type?</DialogTitle>
+            <DialogDescription>
+              This permanently removes “{deleteTarget?.label}”. It is only allowed when no
+              product, order, delivery file or reservation references it. Otherwise deactivate it
+              instead.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleteMutation.isPending}
+              onClick={async () => {
+                if (!deleteTarget) return;
+                const result = await deleteMutation.mutateAsync(deleteTarget.id);
+                if (result.ok) {
+                  toast.success('Account Type deleted');
+                  setDeleteTarget(null);
+                } else {
+                  toast.error('Account Type was not deleted', {
+                    description: result.message,
+                  });
+                }
+              }}
+            >
+              {deleteMutation.isPending ? 'Deleting…' : 'Delete Account Type'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

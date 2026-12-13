@@ -471,7 +471,8 @@ export function ProductsView() {
                 <div>
                   <div className="text-sm font-medium text-foreground">Automated Delivery</div>
                   <div className="text-xs text-muted-foreground">
-                    Route this product to a shared Delivery Type. Stock stays Owner-managed.
+                    Choose the Account Type whose Google Sheet tab supplies this product.
+                    Stock stays Owner-managed.
                   </div>
                 </div>
                 <Switch
@@ -484,20 +485,20 @@ export function ProductsView() {
               </div>
 
               <div className="space-y-1.5">
-                <Label>Delivery Type</Label>
+                <Label>Account Type</Label>
                 <Select
                   value={deliveryTypeId}
                   onValueChange={(value) =>
                     form.setValue('deliveryTypeId', value, { shouldValidate: true })
                   }
                 >
-                  <SelectTrigger aria-label="Delivery Type">
-                    <SelectValue placeholder="Select a Delivery Type" />
+                  <SelectTrigger aria-label="Account Type">
+                    <SelectValue placeholder="Select an Account Type" />
                   </SelectTrigger>
                   <SelectContent>
                     {deliveryTypes.length === 0 ? (
                       <SelectItem value="__none" disabled>
-                        No Delivery Types configured
+                        No Account Types configured
                       </SelectItem>
                     ) : (
                       deliveryTypes.map((deliveryType) => (
@@ -513,7 +514,7 @@ export function ProductsView() {
               </div>
 
               {selectedDeliveryType && (
-                <dl className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+                <dl className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
                   <div>
                     <dt className="text-muted-foreground">Platform</dt>
                     <dd className="font-medium capitalize text-foreground">
@@ -527,19 +528,12 @@ export function ProductsView() {
                       {selectedDeliveryType.sourceSheetGid}
                     </dd>
                   </div>
-                  <div>
-                    <dt className="text-muted-foreground">Template tab</dt>
-                    <dd className="truncate font-mono text-[11px] text-foreground">
-                      {selectedDeliveryType.templateSheetTitle ?? 'Tab'} · gid{' '}
-                      {selectedDeliveryType.templateSheetGid}
-                    </dd>
-                  </div>
                 </dl>
               )}
 
               {selectedDeliveryType && !selectedDeliveryType.isEnabled && (
                 <p className="text-xs text-amber-600 dark:text-amber-400">
-                  This Delivery Type is deactivated. Turn off automated delivery or pick an
+                  This Account Type is deactivated. Turn off automated delivery or pick an
                   active type before saving.
                 </p>
               )}

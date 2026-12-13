@@ -295,6 +295,20 @@ export function useSetDeliveryTypeEnabledMutation() {
   });
 }
 
+export function useDeleteDeliveryTypeMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (deliveryTypeId: string) =>
+      getAdminRepository().deleteDeliveryType(deliveryTypeId),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: adminQueryKeys.deliveryTypes });
+        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
+      }
+    },
+  });
+}
+
 export function useOrdersQuery(filters: OrderFilterParams) {
   return useQuery({
     queryKey: adminQueryKeys.orders(filters),

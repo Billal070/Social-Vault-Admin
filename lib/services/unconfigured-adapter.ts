@@ -139,6 +139,10 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('Delivery Type activation');
   },
 
+  async deleteDeliveryType() {
+    return notConnectedMutation('Delivery Type deletion');
+  },
+
   async listDeliveryTypeSheetTabs() {
     return [];
   },

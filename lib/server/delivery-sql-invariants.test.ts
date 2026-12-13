@@ -86,7 +86,27 @@ test('tracking retry never rebuilds or re-uploads a Buyer delivery', () => {
   assert.doesNotMatch(retryBody, /\.upload\(/);
   assert.doesNotMatch(retryBody, /buildBuyerDeliveryXlsx\(/);
   assert.doesNotMatch(retryBody, /private_delivery_files/);
-  assert.match(retryBody, /writeTrackingForTab\(/);
+  assert.match(retryBody, /writeTracking\(/);
+});
+
+test('direct sheet delivery stores reservation fingerprints, not account credentials', () => {
+  const sql = migration('036_direct_sheet_fifo_reservations.sql');
+  assert.match(sql, /uq_delivery_row_reservation_active/);
+  assert.match(sql, /row_fingerprint text NOT NULL/);
+  assert.match(sql, /status <> 'released'/);
+  assert.doesNotMatch(sql, /\bpassword\s+text\b/i);
+  assert.doesNotMatch(sql, /\busername\s+text\b/i);
+  assert.doesNotMatch(sql, /vault_items/);
+});
+
+test('checkout snapshots the Account Type and reserves no vault rows', () => {
+  const sql = migration('037_checkout_account_type_snapshot.sql');
+  assert.equal(occurrences(sql, 'UPDATE public.wallets'), 1);
+  assert.equal(occurrences(sql, 'UPDATE public.products'), 1);
+  assert.equal(occurrences(sql, 'INSERT INTO public.wallet_transactions'), 1);
+  assert.equal(occurrences(sql, 'INSERT INTO public.product_stock_adjustments'), 1);
+  assert.equal(occurrences(sql, 'FROM public.vault_items'), 0);
+  assert.match(sql, /delivery_type_id/);
 });
 
 test('artifact/finalization migrations never debit wallets or deduct stock', () => {

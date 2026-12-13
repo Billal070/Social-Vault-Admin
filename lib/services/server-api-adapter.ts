@@ -288,6 +288,13 @@ export const serverApiAdminRepository: AdminDataRepository = {
     );
   },
 
+  async deleteDeliveryType(deliveryTypeId) {
+    return apiMutate<{ id: string }>(
+      `/api/admin/delivery-types/${encodeURIComponent(deliveryTypeId)}`,
+      'DELETE'
+    );
+  },
+
   async listDeliveryTypeSheetTabs(spreadsheetId: string) {
     const res = await apiGet<{ items: DeliverySheetTab[] }>(
       `/api/admin/delivery-types/sheets${toQueryString({ spreadsheetId })}`,

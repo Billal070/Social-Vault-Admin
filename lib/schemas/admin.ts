@@ -81,8 +81,10 @@ export const deliveryTypeFormSchema = z.object({
   sourceSpreadsheetId: spreadsheetIdSchema,
   sourceSheetGid: sheetGidSchema,
   sourceSheetTitle: z.string().trim().max(120).optional(),
-  templateSpreadsheetId: spreadsheetIdSchema,
-  templateSheetGid: sheetGidSchema,
+  // Buyer Template is no longer required for delivery. Kept optional for
+  // legacy rows only; the Owner UI does not send them.
+  templateSpreadsheetId: spreadsheetIdSchema.optional(),
+  templateSheetGid: sheetGidSchema.optional(),
   templateSheetTitle: z.string().trim().max(120).optional(),
   columnMapping: z
     .record(z.string(), z.string())
@@ -95,6 +97,8 @@ export const deliveryTypeFormSchema = z.object({
 }).refine(
   (value) =>
     !(
+      value.templateSpreadsheetId &&
+      value.templateSheetGid !== undefined &&
       value.sourceSpreadsheetId === value.templateSpreadsheetId &&
       value.sourceSheetGid === value.templateSheetGid
     ),

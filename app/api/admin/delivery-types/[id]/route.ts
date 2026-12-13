@@ -156,3 +156,92 @@ export async function PATCH(
     { headers: NO_STORE_HEADERS }
   );
 }
+
+/**
+ * Deletes an Account Type only when nothing references it. Products and
+ * historical artifacts block deletion; the Owner is offered deactivation.
+ */
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireOwnerSession(req);
+  if (!auth.ok) return auth.response;
+
+  const { id } = await context.params;
+  if (!uuidSchema.safeParse(id).success) {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: 'Invalid Delivery Type ID.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const service = createSupabaseServiceClient();
+  const { data: existing } = await service
+    .from('delivery_types')
+    .select('id, label')
+    .eq('id', id)
+    .maybeSingle();
+
+  if (!existing) {
+    return NextResponse.json(
+      { error: 'NOT_FOUND', message: 'Delivery Type not found.' },
+      { status: 404, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const counts = await Promise.all(
+    (
+      [
+        ['products', 'delivery_type_id'],
+        ['order_items', 'delivery_type_id'],
+        ['private_delivery_files', 'delivery_type_id'],
+        ['delivery_row_reservations', 'delivery_type_id'],
+        ['inventory_sync_sources', 'delivery_type_id'],
+      ] as const
+    ).map(async ([table, column]) => {
+      const { count } = await service
+        .from(table)
+        .select('id', { count: 'exact', head: true })
+        .eq(column, id);
+      return { table, count: count ?? 0 };
+    })
+  );
+
+  const blocking = counts.filter((entry) => entry.count > 0);
+  if (blocking.length > 0) {
+    return NextResponse.json(
+      {
+        error: 'DELIVERY_TYPE_IN_USE',
+        message: `This Account Type is referenced by ${blocking
+          .map((entry) => `${entry.count} ${entry.table}`)
+          .join(', ')}. Deactivate it instead of deleting.`,
+        data: { blocking },
+      },
+      { status: 409, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const { error } = await service.from('delivery_types').delete().eq('id', id);
+  if (error) {
+    return NextResponse.json(
+      { error: 'DB_ERROR', message: error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  await writeAuditLog({
+    actorUserId: auth.owner.userId,
+    category: 'catalog',
+    action: 'delivery_type.deleted',
+    targetEntity: `delivery_type:${id}`,
+    sensitivity: 'elevated',
+    ipAddress: extractRequestIp(req),
+    metadata: { label: existing.label },
+  });
+
+  return NextResponse.json(
+    { ok: true, data: { id } },
+    { headers: NO_STORE_HEADERS }
+  );
+}
