@@ -56,6 +56,39 @@ test('the child-order allocator is idempotent, collision-safe and cannot move mo
   assert.equal(occurrences(helper, 'wallet_transactions'), 0);
 });
 
+test('Delivery Type ingestion extends the existing vault/sync tables without a second inventory', () => {
+  const sql = migration('034_delivery_type_inventory_ingestion.sql');
+  assert.equal(occurrences(sql, 'CREATE TABLE'), 0);
+  assert.match(sql, /idx_vault_items_delivery_type_record_unique/);
+  assert.match(sql, /v_item_delivery_type_id <> v_vault_delivery_type_id/);
+  assert.match(sql, /inventory_sync_sources[\s\S]*delivery_type_id uuid/);
+  assert.match(sql, /chk_vault_item_single_scope/);
+});
+
+test('the checkout Delivery Type pool keeps exactly one wallet debit and one stock deduction', () => {
+  const sql = migration('035_checkout_delivery_type_pool.sql');
+  assert.equal(occurrences(sql, 'UPDATE public.wallets'), 1);
+  assert.equal(occurrences(sql, 'UPDATE public.products'), 1);
+  assert.equal(occurrences(sql, 'INSERT INTO public.wallet_transactions'), 1);
+  assert.equal(occurrences(sql, 'INSERT INTO public.product_stock_adjustments'), 1);
+  assert.match(sql, /vi\.delivery_type_id = v_product\.delivery_type_id/);
+  assert.match(sql, /vi\.delivery_type_id IS NULL AND vi\.product_id = v_product\.id/);
+});
+
+test('tracking retry never rebuilds or re-uploads a Buyer delivery', () => {
+  const source = readFileSync(
+    path.join(process.cwd(), 'lib', 'server', 'platform-delivery.ts'),
+    'utf8'
+  );
+  const retryBody = source.slice(source.indexOf('export async function retryPlatformTracking'));
+
+  assert.ok(retryBody.length > 0);
+  assert.doesNotMatch(retryBody, /\.upload\(/);
+  assert.doesNotMatch(retryBody, /buildBuyerDeliveryXlsx\(/);
+  assert.doesNotMatch(retryBody, /private_delivery_files/);
+  assert.match(retryBody, /writeTrackingForTab\(/);
+});
+
 test('artifact/finalization migrations never debit wallets or deduct stock', () => {
   for (const name of ['031_platform_delivery_artifacts.sql', '032_finalize_initial_orders_only.sql']) {
     const sql = migration(name);

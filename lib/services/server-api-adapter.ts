@@ -246,6 +246,14 @@ export const serverApiAdminRepository: AdminDataRepository = {
     );
   },
 
+  async updateInventorySyncSourceMapping(syncSourceId, input) {
+    return apiMutate<{ id: string; isEnabled: boolean; columnMapping: Record<string, string> }>(
+      `/api/admin/google-sheets/sources/${encodeURIComponent(syncSourceId)}`,
+      'PATCH',
+      input
+    );
+  },
+
   async triggerGoogleSheetSync(syncSourceId: string) {
     return apiMutate<{
       runId: string;

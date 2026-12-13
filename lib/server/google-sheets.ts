@@ -22,7 +22,8 @@ export interface SyncSourceRecord {
   label: string;
   spreadsheet_id: string;
   sheet_tab_name: string;
-  target_product_id: string;
+  target_product_id: string | null;
+  delivery_type_id: string | null;
   column_mapping: GoogleSheetColumnMapping;
   is_enabled: boolean;
 }
@@ -172,7 +173,9 @@ export async function syncGoogleSheetSource(
   const service = createSupabaseServiceClient();
   const { data: source, error: sourceError } = await service
     .from('inventory_sync_sources')
-    .select('id, label, spreadsheet_id, sheet_tab_name, target_product_id, column_mapping, is_enabled')
+    .select(
+      'id, label, spreadsheet_id, sheet_tab_name, target_product_id, delivery_type_id, column_mapping, is_enabled'
+    )
     .eq('id', syncSourceId)
     .single();
 
@@ -272,7 +275,10 @@ export async function syncGoogleSheetSource(
 
       const { error: itemErr } = await service.from('vault_items').insert({
         id: itemId,
-        product_id: typedSource.target_product_id,
+        // Delivery Type inventory is shared by every product using that type;
+        // legacy sources stay product-scoped.
+        product_id: typedSource.delivery_type_id ? null : typedSource.target_product_id,
+        delivery_type_id: typedSource.delivery_type_id,
         batch_code: batchCode,
         source_type: 'google_sheets',
         sync_source_id: typedSource.id,

@@ -180,9 +180,14 @@ export function planTrackingWrites(input: {
   headers: string[];
   rows: SheetRow[];
   deliveries: TrackingDelivery[];
+  /** Explicit stable record-ID column. When set, only that column is matched. */
+  recordIdColumn?: string | null;
 }): TrackingPlan {
   const headers = [...input.headers];
   const normalizedHeaders = headers.map(normalize);
+  const recordIdIndex = input.recordIdColumn
+    ? normalizedHeaders.indexOf(normalize(input.recordIdColumn))
+    : -1;
 
   const columnIndexes: Partial<Record<TrackingColumn, number>> = {};
   const missingHeaders: TrackingPlan['missingHeaders'] = [];
@@ -214,8 +219,18 @@ export function planTrackingWrites(input: {
   const seenRows = new Set<number>();
 
   for (const delivery of input.deliveries) {
+    if (input.recordIdColumn && recordIdIndex < 0) {
+      unresolved.push({
+        sourceRecordId: delivery.sourceRecordId,
+        reason: `Record ID column "${input.recordIdColumn}" was not found in the Inventory tab.`,
+      });
+      continue;
+    }
+
     const matches = input.rows.filter((row) =>
-      row.values.some((cell) => String(cell ?? '').trim() === delivery.sourceRecordId.trim())
+      recordIdIndex >= 0
+        ? String(row.values[recordIdIndex] ?? '').trim() === delivery.sourceRecordId.trim()
+        : row.values.some((cell) => String(cell ?? '').trim() === delivery.sourceRecordId.trim())
     );
 
     if (matches.length !== 1) {

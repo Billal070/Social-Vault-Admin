@@ -3,9 +3,16 @@ import { inventorySyncSourceFormSchema } from '@/lib/schemas/admin';
 import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
+import { resolveSheetTitleByGid } from '@/lib/server/delivery-template';
 
 /**
- * Owner-only route to register a new Google Sheets two-way sync source mapping.
+ * Owner-only route to register a Google Sheets synchronization mapping.
+ *
+ * A mapping targets EXACTLY ONE of:
+ *   * a product (legacy product-scoped vault items), or
+ *   * a Delivery Type (shared inventory pool consumed by every product using
+ *     that type). The spreadsheet and tab always come from the Delivery Type's
+ *     configured numeric GID - never from a client-supplied tab name.
  */
 export async function POST(req: NextRequest) {
   const auth = await requireOwnerSession(req);
@@ -26,17 +33,67 @@ export async function POST(req: NextRequest) {
   const v = parsed.data;
   const service = createSupabaseServiceClient();
 
-  const { data: product, error: prodErr } = await service
-    .from('products')
-    .select('id, title, categories!inner(name)')
-    .eq('id', v.targetProductId)
-    .maybeSingle();
+  let targetProductId: string | null = null;
+  let deliveryTypeId: string | null = null;
+  let spreadsheetId: string;
+  let sheetTabName: string;
+  let targetTitle = '';
+  let targetCategory = 'Catalog';
 
-  if (prodErr || !product) {
-    return NextResponse.json(
-      { error: 'NOT_FOUND', message: 'Selected target product was not found.' },
-      { status: 404, headers: NO_STORE_HEADERS }
-    );
+  if (v.deliveryTypeId) {
+    deliveryTypeId = v.deliveryTypeId;
+    const { data: deliveryType } = await service
+      .from('delivery_types')
+      .select('id, label, source_spreadsheet_id, source_sheet_gid, is_enabled')
+      .eq('id', deliveryTypeId)
+      .maybeSingle();
+
+    if (!deliveryType) {
+      return NextResponse.json(
+        { error: 'NOT_FOUND', message: 'Selected Delivery Type was not found.' },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    spreadsheetId = deliveryType.source_spreadsheet_id as string;
+    targetTitle = deliveryType.label as string;
+    targetCategory = 'Delivery Type';
+
+    try {
+      sheetTabName = await resolveSheetTitleByGid(
+        spreadsheetId,
+        Number(deliveryType.source_sheet_gid)
+      );
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error: 'SHEETS_METADATA_FAILED',
+          message: err instanceof Error ? err.message : 'Unable to resolve the source tab.',
+        },
+        { status: 502, headers: NO_STORE_HEADERS }
+      );
+    }
+  } else {
+    targetProductId = v.targetProductId as string;
+    spreadsheetId = v.spreadsheetId as string;
+    sheetTabName = v.sheetTabName as string;
+
+    const { data: product, error: prodErr } = await service
+      .from('products')
+      .select('id, title, categories!inner(name)')
+      .eq('id', targetProductId)
+      .maybeSingle();
+
+    if (prodErr || !product) {
+      return NextResponse.json(
+        { error: 'NOT_FOUND', message: 'Selected target product was not found.' },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const cat = Array.isArray(product.categories) ? product.categories[0] : product.categories;
+    targetTitle = product.title as string;
+    targetCategory = (cat as { name?: string } | null)?.name ?? 'Catalog';
   }
 
   const columnMapping: Record<string, string> = {
@@ -56,9 +113,10 @@ export async function POST(req: NextRequest) {
     .from('inventory_sync_sources')
     .insert({
       label: v.label,
-      spreadsheet_id: v.spreadsheetId,
-      sheet_tab_name: v.sheetTabName,
-      target_product_id: v.targetProductId,
+      spreadsheet_id: spreadsheetId,
+      sheet_tab_name: sheetTabName,
+      target_product_id: targetProductId,
+      delivery_type_id: deliveryTypeId,
       column_mapping: columnMapping,
       is_enabled: v.isEnabled,
       status: 'idle',
@@ -67,13 +125,17 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (insertErr || !created) {
+    const conflict = insertErr?.code === '23505';
     return NextResponse.json(
-      { error: 'DB_ERROR', message: insertErr?.message ?? 'Failed to create sync source.' },
-      { status: 400, headers: NO_STORE_HEADERS }
+      {
+        error: conflict ? 'SYNC_SOURCE_CONFLICT' : 'DB_ERROR',
+        message: conflict
+          ? 'This Delivery Type already has an inventory sync source.'
+          : (insertErr?.message ?? 'Failed to create sync source.'),
+      },
+      { status: conflict ? 409 : 400, headers: NO_STORE_HEADERS }
     );
   }
-
-  const cat = Array.isArray(product.categories) ? product.categories[0] : product.categories;
 
   await writeAuditLog({
     actorUserId: auth.owner.userId,
@@ -84,8 +146,9 @@ export async function POST(req: NextRequest) {
     ipAddress: extractRequestIp(req),
     metadata: {
       label: created.label,
-      sheetTabName: created.sheet_tab_name,
-      targetProductId: created.target_product_id,
+      sheetTabName,
+      targetProductId,
+      deliveryTypeId,
     },
   });
 
@@ -95,11 +158,12 @@ export async function POST(req: NextRequest) {
       data: {
         id: created.id as string,
         label: created.label as string,
-        spreadsheetRef: created.spreadsheet_id as string,
-        sheetTabName: created.sheet_tab_name as string,
-        targetProductId: created.target_product_id as string,
-        targetProductTitle: product.title as string,
-        targetCategoryName: (cat as { name?: string } | null)?.name ?? 'Catalog',
+        spreadsheetRef: spreadsheetId,
+        sheetTabName,
+        targetProductId: targetProductId ?? '',
+        targetProductTitle: targetTitle,
+        targetCategoryName: targetCategory,
+        deliveryTypeId: deliveryTypeId ?? '',
         isEnabled: Boolean(created.is_enabled),
         lastSyncedAt: (created.last_synced_at as string | null) ?? null,
         lastError: (created.last_error as string | null) ?? null,

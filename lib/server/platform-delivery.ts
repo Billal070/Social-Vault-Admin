@@ -106,8 +106,15 @@ async function writeTrackingForTab(input: {
   spreadsheetId: string;
   sheetGid: number;
   deliveries: TrackingDelivery[];
+  recordIdColumn: string | null;
 }): Promise<number> {
   if (input.deliveries.length === 0) return 0;
+
+  if (!input.recordIdColumn) {
+    throw new Error(
+      'No stable record-ID column is configured for this Delivery Type. Configure its inventory sync source before tracking can be written.'
+    );
+  }
 
   const tabTitle = await resolveSheetTitleByGid(input.spreadsheetId, input.sheetGid);
   const sheet = await readGoogleSheetTab(input.spreadsheetId, tabTitle);
@@ -115,6 +122,7 @@ async function writeTrackingForTab(input: {
     headers: sheet.headers,
     rows: sheet.rows,
     deliveries: input.deliveries,
+    recordIdColumn: input.recordIdColumn,
   });
 
   if (plan.unresolved.length > 0) {
@@ -271,6 +279,7 @@ interface LoadedDelivery {
   buyerEmail: string;
   buyerUserId: string;
   orderId: string;
+  recordIdColumnByType: Map<string, string>;
 }
 
 async function loadDelivery(
@@ -362,6 +371,20 @@ async function loadDelivery(
     });
   }
 
+  const { data: syncSources } = await service
+    .from('inventory_sync_sources')
+    .select('delivery_type_id, column_mapping')
+    .not('delivery_type_id', 'is', null);
+
+  const recordIdColumnByType = new Map<string, string>();
+  for (const source of syncSources ?? []) {
+    const mapping = (source.column_mapping ?? {}) as Record<string, string>;
+    const column = String(mapping.source_record_id_col ?? '').trim();
+    if (source.delivery_type_id && column) {
+      recordIdColumnByType.set(source.delivery_type_id as string, column);
+    }
+  }
+
   return {
     children: children as ChildRecord[],
     deliveryTypes,
@@ -369,6 +392,7 @@ async function loadDelivery(
     buyerEmail: (buyer?.email as string) || 'buyer@socialvault',
     buyerUserId: order.user_id as string,
     orderId,
+    recordIdColumnByType,
   };
 }
 
@@ -559,6 +583,7 @@ export async function processPlatformDelivery(
           spreadsheetId: deliveryType.source_spreadsheet_id,
           sheetGid: Number(deliveryType.source_sheet_gid),
           deliveries,
+          recordIdColumn: loaded.recordIdColumnByType.get(deliveryType.id) ?? null,
         });
         await markVaultItems(
           service,
@@ -684,6 +709,7 @@ export async function retryPlatformTracking(
           spreadsheetId: deliveryType.source_spreadsheet_id,
           sheetGid: Number(deliveryType.source_sheet_gid),
           deliveries,
+          recordIdColumn: loaded.recordIdColumnByType.get(deliveryType.id) ?? null,
         });
         await markVaultItems(
           service,

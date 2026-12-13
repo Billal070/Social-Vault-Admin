@@ -48,6 +48,16 @@ export interface DeliveryType {
   productCount: number;
   createdAt: string;
   updatedAt: string;
+  ingestion?: DeliveryTypeIngestion;
+}
+
+export interface DeliveryTypeIngestion {
+  syncSourceId: string | null;
+  isEnabled: boolean;
+  status: string;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  availableCount: number;
 }
 
 export interface Category {
@@ -113,6 +123,8 @@ export interface InventorySyncSource {
   targetProductId: string;
   targetProductTitle: string;
   targetCategoryName: string;
+  deliveryTypeId?: string | null;
+  columnMapping?: Record<string, string>;
   isEnabled: boolean;
   lastError: string | null;
   lastSyncedAt: string | null;

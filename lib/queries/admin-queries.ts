@@ -21,6 +21,7 @@ import type {
   CouponFormValues,
   DeliveryTypeFormValues,
   InventorySyncSourceFormValues,
+  InventorySyncSourceMappingValues,
   PlatformSettingsFormValues,
   ProductFormValues,
   SupportTicketUpdateValues,
@@ -187,6 +188,25 @@ export function useToggleInventorySyncSourceMutation() {
     onSuccess: (res) => {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: adminQueryKeys.syncSources });
+      }
+    },
+  });
+}
+
+export function useUpdateInventorySyncSourceMappingMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      syncSourceId,
+      input,
+    }: {
+      syncSourceId: string;
+      input: InventorySyncSourceMappingValues;
+    }) => getAdminRepository().updateInventorySyncSourceMapping(syncSourceId, input),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: adminQueryKeys.syncSources });
+        qc.invalidateQueries({ queryKey: adminQueryKeys.deliveryTypes });
       }
     },
   });

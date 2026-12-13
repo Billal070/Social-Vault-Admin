@@ -47,6 +47,49 @@ test('inventorySyncSourceFormSchema validates required Migration 003 column mapp
     isEnabled: true,
   });
   assert.equal(badSpreadsheetId.success, false);
+
+  const baseMapping = {
+    label: 'Delivery Type inventory',
+    sourceRecordIdCol: 'record_id',
+    usernameCol: 'username',
+    passwordCol: 'password',
+    statusCol: 'status',
+    orderIdCol: 'order_id',
+    buyerIdCol: 'buyer_id',
+    emailCol: '',
+    emailPasswordCol: '',
+    twoFactorSecretCol: '',
+    recoveryInfoCol: '',
+    isEnabled: true,
+  };
+
+  // A Delivery Type target does not need spreadsheet/tab fields: they come
+  // from the Delivery Type's stored spreadsheet + numeric GID.
+  assert.equal(
+    inventorySyncSourceFormSchema.safeParse({
+      ...baseMapping,
+      deliveryTypeId: '11111111-1111-4111-8111-111111111111',
+    }).success,
+    true
+  );
+
+  // Exactly one target is allowed.
+  assert.equal(
+    inventorySyncSourceFormSchema.safeParse({
+      ...baseMapping,
+      deliveryTypeId: '11111111-1111-4111-8111-111111111111',
+      targetProductId: '22222222-2222-4222-8222-222222222222',
+    }).success,
+    false
+  );
+  assert.equal(
+    inventorySyncSourceFormSchema.safeParse({
+      ...baseMapping,
+      spreadsheetId: '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms',
+      sheetTabName: 'Batch_A',
+    }).success,
+    false
+  );
 });
 
 test('deliveryTypeFormSchema validates spreadsheet IDs, numeric GIDs and column mappings', () => {
@@ -84,6 +127,15 @@ test('deliveryTypeFormSchema validates spreadsheet IDs, numeric GIDs and column 
   );
   assert.equal(
     deliveryTypeFormSchema.safeParse({ ...base, columnMapping: { 'Account ID': '' } }).success,
+    false
+  );
+  // Source and Buyer Template must be different tabs.
+  assert.equal(
+    deliveryTypeFormSchema.safeParse({
+      ...base,
+      templateSpreadsheetId: base.sourceSpreadsheetId,
+      templateSheetGid: base.sourceSheetGid,
+    }).success,
     false
   );
 });

@@ -4,6 +4,7 @@ import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import {
+  Database,
   Loader2,
   Pencil,
   Plus,
@@ -54,6 +55,7 @@ import {
 } from '@/lib/queries/admin-queries';
 import { deliveryTypeFormSchema, type DeliveryTypeFormValues } from '@/lib/schemas/admin';
 import { getAdminRepository } from '@/lib/services/unconfigured-adapter';
+import { DeliveryTypeIngestionSheet } from '@/components/views/delivery-type-ingestion-sheet';
 import type { DeliverySheetTab, DeliveryType } from '@/lib/types/admin';
 
 const COLUMNS = [
@@ -107,6 +109,7 @@ export function DeliveryTypesView() {
   const [enabledFilter, setEnabledFilter] = React.useState<EnabledFilter>('all');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<DeliveryType | null>(null);
+  const [ingestionType, setIngestionType] = React.useState<DeliveryType | null>(null);
 
   const [sourceTabs, setSourceTabs] = React.useState<DeliverySheetTab[] | null>(null);
   const [templateTabs, setTemplateTabs] = React.useState<DeliverySheetTab[] | null>(null);
@@ -441,6 +444,11 @@ export function DeliveryTypesView() {
                 {Object.keys(deliveryType.columnMapping).length} column mapping
                 {Object.keys(deliveryType.columnMapping).length === 1 ? '' : 's'}
               </div>
+              <div className="text-[11px] text-muted-foreground">
+                {deliveryType.ingestion?.syncSourceId
+                  ? `Ingestion: ${deliveryType.ingestion.availableCount} available · ${deliveryType.ingestion.status}`
+                  : 'Ingestion: not connected'}
+              </div>
             </TableCell>
             <TableCell className="text-xs capitalize text-muted-foreground">
               {deliveryType.platform}
@@ -467,6 +475,16 @@ export function DeliveryTypesView() {
             </TableCell>
             <TableCell className="text-right">
               <div className="flex items-center justify-end gap-1.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => setIngestionType(deliveryType)}
+                >
+                  <Database className="h-3.5 w-3.5" />
+                  <span>Inventory</span>
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
@@ -655,6 +673,14 @@ export function DeliveryTypesView() {
           </form>
         </SheetContent>
       </Sheet>
+
+      <DeliveryTypeIngestionSheet
+        deliveryType={ingestionType}
+        open={Boolean(ingestionType)}
+        onOpenChange={(open) => {
+          if (!open) setIngestionType(null);
+        }}
+      />
     </div>
   );
 }

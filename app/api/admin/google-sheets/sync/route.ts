@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   const { data, error } = await service
     .from('inventory_sync_sources')
     .select(
-      'id, label, spreadsheet_id, sheet_tab_name, target_product_id, is_enabled, status, last_synced_at, last_error, products!inner(title, categories!inner(name))'
+      'id, label, spreadsheet_id, sheet_tab_name, target_product_id, delivery_type_id, column_mapping, is_enabled, status, last_synced_at, last_error, products(title, categories(name)), delivery_types(label)'
     )
     .order('created_at', { ascending: false });
 
@@ -35,15 +35,23 @@ export async function GET(req: NextRequest) {
         ? (prod as { categories: Array<{ name?: string }> }).categories[0]
         : (prod as { categories?: { name?: string } }).categories
       : null;
+    const deliveryType = Array.isArray(row.delivery_types)
+      ? row.delivery_types[0]
+      : row.delivery_types;
 
     return {
       id: row.id as string,
       label: row.label as string,
       spreadsheetRef: row.spreadsheet_id as string,
       sheetTabName: row.sheet_tab_name as string,
-      targetProductId: row.target_product_id as string,
-      targetProductTitle: (prod as { title?: string } | null)?.title ?? 'Product',
-      targetCategoryName: cat?.name ?? 'Catalog',
+      targetProductId: (row.target_product_id as string | null) ?? '',
+      targetProductTitle:
+        (deliveryType as { label?: string } | null)?.label ??
+        (prod as { title?: string } | null)?.title ??
+        'Product',
+      targetCategoryName: row.delivery_type_id ? 'Delivery Type' : (cat?.name ?? 'Catalog'),
+      deliveryTypeId: (row.delivery_type_id as string | null) ?? null,
+      columnMapping: (row.column_mapping as Record<string, string> | null) ?? {},
       isEnabled: Boolean(row.is_enabled),
       lastSyncedAt: (row.last_synced_at as string | null) ?? null,
       lastError: (row.last_error as string | null) ?? null,

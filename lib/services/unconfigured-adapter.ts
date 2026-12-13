@@ -115,6 +115,10 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('Google Sheets sync source update');
   },
 
+  async updateInventorySyncSourceMapping() {
+    return notConnectedMutation('Google Sheets sync source mapping update');
+  },
+
   async triggerGoogleSheetSync() {
     return notConnectedMutation('Google Sheets inventory sync');
   },

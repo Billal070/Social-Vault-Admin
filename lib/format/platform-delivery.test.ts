@@ -170,6 +170,65 @@ test('an old retry never re-darkens an older row when the sheet already holds a 
   assert.equal(plan.latestRowNumber, null);
 });
 
+test('an explicit record-ID column survives row reordering', () => {
+  const plan = planTrackingWrites({
+    headers: ['ID', 'User', 'DELIVERY STATUS', 'ORDER ID', 'BUYER EMAIL', 'DELIVERED AT'],
+    rows: [
+      { rowNumber: 2, values: ['R2', 'bob', '', '', '', ''] },
+      { rowNumber: 3, values: ['R1', 'alice', '', '', '', ''] },
+    ],
+    deliveries: [
+      {
+        sourceRecordId: 'R1',
+        childReference: 'FB-ABC123',
+        buyerEmail: 'buyer@example.com',
+        deliveredAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    recordIdColumn: 'ID',
+  });
+
+  assert.deepEqual(plan.unresolved, []);
+  assert.ok(plan.values.every((value) => value.rowNumber === 3));
+});
+
+test('an explicit record-ID column refuses duplicates or a missing column', () => {
+  const duplicate = planTrackingWrites({
+    headers: ['ID', 'User'],
+    rows: [
+      { rowNumber: 2, values: ['R1', 'a'] },
+      { rowNumber: 3, values: ['R1', 'b'] },
+    ],
+    deliveries: [
+      {
+        sourceRecordId: 'R1',
+        childReference: 'FB-ABC123',
+        buyerEmail: 'buyer@example.com',
+        deliveredAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    recordIdColumn: 'ID',
+  });
+  assert.equal(duplicate.values.length, 0);
+  assert.match(duplicate.unresolved[0].reason, /appears in 2 rows/);
+
+  const missingColumn = planTrackingWrites({
+    headers: ['Account', 'User'],
+    rows: [{ rowNumber: 2, values: ['R1', 'a'] }],
+    deliveries: [
+      {
+        sourceRecordId: 'R1',
+        childReference: 'FB-ABC123',
+        buyerEmail: 'buyer@example.com',
+        deliveredAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    recordIdColumn: 'ID',
+  });
+  assert.equal(missingColumn.values.length, 0);
+  assert.match(missingColumn.unresolved[0].reason, /was not found/);
+});
+
 test('planTrackingWrites refuses ambiguous or missing source record IDs', () => {
   const plan = planTrackingWrites({
     headers: ['ID', 'User'],

@@ -20,9 +20,13 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   const service = createSupabaseServiceClient();
-  const [typesRes, productsRes] = await Promise.all([
+  const [typesRes, productsRes, syncRes] = await Promise.all([
     service.from('delivery_types').select('*').order('platform').order('label'),
     service.from('products').select('delivery_type_id').not('delivery_type_id', 'is', null),
+    service
+      .from('inventory_sync_sources')
+      .select('id, delivery_type_id, is_enabled, status, last_synced_at, last_error')
+      .not('delivery_type_id', 'is', null),
   ]);
 
   if (typesRes.error) {
@@ -38,9 +42,40 @@ export async function GET(req: NextRequest) {
     if (id) productCounts.set(id, (productCounts.get(id) ?? 0) + 1);
   }
 
-  const items = (typesRes.data ?? []).map((row) =>
-    toDeliveryTypeDto(row as DeliveryTypeRow, productCounts.get(row.id as string) ?? 0)
+  const syncByType = new Map(
+    (syncRes.data ?? [])
+      .filter((source) => source.delivery_type_id)
+      .map((source) => [source.delivery_type_id as string, source])
   );
+
+  const availableCounts = new Map<string, number>();
+  await Promise.all(
+    (typesRes.data ?? []).map(async (row) => {
+      const { count } = await service
+        .from('vault_items')
+        .select('id', { count: 'exact', head: true })
+        .eq('delivery_type_id', row.id as string)
+        .eq('status', 'available');
+      availableCounts.set(row.id as string, count ?? 0);
+    })
+  );
+
+  const items = (typesRes.data ?? []).map((row) => {
+    const dto = toDeliveryTypeDto(
+      row as DeliveryTypeRow,
+      productCounts.get(row.id as string) ?? 0
+    );
+    const sync = syncByType.get(row.id as string);
+    dto.ingestion = {
+      syncSourceId: (sync?.id as string | undefined) ?? null,
+      isEnabled: Boolean(sync?.is_enabled),
+      status: (sync?.status as string | undefined) ?? 'unconfigured',
+      lastSyncedAt: (sync?.last_synced_at as string | null | undefined) ?? null,
+      lastError: (sync?.last_error as string | null | undefined) ?? null,
+      availableCount: availableCounts.get(row.id as string) ?? 0,
+    };
+    return dto;
+  });
 
   return NextResponse.json(
     {

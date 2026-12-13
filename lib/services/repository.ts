@@ -36,6 +36,7 @@ import type {
   CouponFormValues,
   DeliveryTypeFormValues,
   InventorySyncSourceFormValues,
+  InventorySyncSourceMappingValues,
   PlatformSettingsFormValues,
   ProductFormValues,
   SupportTicketUpdateValues,
@@ -146,6 +147,12 @@ export interface AdminDataRepository {
     syncSourceId: string,
     isEnabled: boolean
   ): Promise<MutationOutcome<{ id: string; isEnabled: boolean }>>;
+  updateInventorySyncSourceMapping(
+    syncSourceId: string,
+    input: InventorySyncSourceMappingValues
+  ): Promise<
+    MutationOutcome<{ id: string; isEnabled: boolean; columnMapping: Record<string, string> }>
+  >;
   triggerGoogleSheetSync(
     syncSourceId: string
   ): Promise<MutationOutcome<{ runId: string; scanned: number; imported: number; skipped: number; failed: number }>>;

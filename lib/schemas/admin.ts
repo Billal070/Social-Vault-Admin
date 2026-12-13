@@ -248,16 +248,7 @@ export const ownerSignInPreviewSchema = z.object({
 
 export type OwnerSignInPreviewValues = z.infer<typeof ownerSignInPreviewSchema>;
 
-export const inventorySyncSourceFormSchema = z.object({
-  label: z.string().trim().min(3, 'Provide a sync mapping label (min 3 characters).').max(80),
-  spreadsheetId: z
-    .string()
-    .trim()
-    .min(10, 'Enter a valid Google Spreadsheet ID.')
-    .max(120)
-    .regex(/^[A-Za-z0-9_-]+$/, 'Spreadsheet ID may only contain letters, numbers, dashes, and underscores.'),
-  sheetTabName: z.string().trim().min(1, 'Sheet tab name is required.').max(80),
-  targetProductId: z.string().uuid('Select a valid target product.'),
+const inventorySyncColumnFields = {
   sourceRecordIdCol: z.string().trim().min(1, 'Stable Record ID column header is required.').max(60),
   usernameCol: z.string().trim().min(1, 'Username column header is required.').max(60),
   passwordCol: z.string().trim().min(1, 'Password column header is required.').max(60),
@@ -268,8 +259,53 @@ export const inventorySyncSourceFormSchema = z.object({
   emailPasswordCol: z.string().trim().max(60),
   twoFactorSecretCol: z.string().trim().max(60),
   recoveryInfoCol: z.string().trim().max(60),
-  isEnabled: z.boolean(),
+};
+
+export const inventorySyncSourceMappingSchema = z.object({
+  ...inventorySyncColumnFields,
+  isEnabled: z.boolean().optional(),
 });
+
+export type InventorySyncSourceMappingValues = z.infer<
+  typeof inventorySyncSourceMappingSchema
+>;
+
+export const inventorySyncSourceFormSchema = z
+  .object({
+  label: z.string().trim().min(3, 'Provide a sync mapping label (min 3 characters).').max(80),
+  spreadsheetId: z
+    .string()
+    .trim()
+    .min(10, 'Enter a valid Google Spreadsheet ID.')
+    .max(120)
+    .regex(/^[A-Za-z0-9_-]+$/, 'Spreadsheet ID may only contain letters, numbers, dashes, and underscores.')
+    .optional(),
+  sheetTabName: z.string().trim().min(1, 'Sheet tab name is required.').max(80).optional(),
+  targetProductId: z.union([z.literal(''), z.string().uuid('Select a valid target product.')]).optional(),
+  deliveryTypeId: z
+    .union([z.literal(''), z.string().uuid('Select a valid Delivery Type.')])
+    .optional(),
+  ...inventorySyncColumnFields,
+  isEnabled: z.boolean(),
+})
+  .superRefine((value, ctx) => {
+    const hasProduct = Boolean(value.targetProductId);
+    const hasDeliveryType = Boolean(value.deliveryTypeId);
+    if (hasProduct === hasDeliveryType) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Choose exactly one inventory target: a product or a Delivery Type.',
+        path: ['deliveryTypeId'],
+      });
+    }
+    if (!hasDeliveryType && (!value.spreadsheetId || !value.sheetTabName)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Spreadsheet ID and tab name are required for product-targeted sync.',
+        path: ['spreadsheetId'],
+      });
+    }
+  });
 
 export type InventorySyncSourceFormValues = z.infer<typeof inventorySyncSourceFormSchema>;
 
