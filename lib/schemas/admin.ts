@@ -315,7 +315,16 @@ export type InventorySyncSourceFormValues = z.infer<typeof inventorySyncSourceFo
 
 export const supportTicketUpdateSchema = z
   .object({
-    status: z.enum(['open', 'awaiting_buyer', 'resolved']).optional(),
+    status: z
+      .enum([
+        'open',
+        'in_progress',
+        'awaiting_buyer',
+        'waiting_for_support',
+        'resolved',
+        'closed',
+      ])
+      .optional(),
     priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
   })
   .refine((val) => val.status !== undefined || val.priority !== undefined, {

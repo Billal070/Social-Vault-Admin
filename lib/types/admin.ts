@@ -222,7 +222,13 @@ export interface WalletTransaction {
   createdAt: string;
 }
 
-export type TicketStatus = 'open' | 'awaiting_buyer' | 'resolved';
+export type TicketStatus =
+  | 'open'
+  | 'in_progress'
+  | 'awaiting_buyer'
+  | 'waiting_for_support'
+  | 'resolved'
+  | 'closed';
 export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
 
 export interface SupportTicket {

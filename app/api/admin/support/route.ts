@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
       subject: row.subject as string,
       buyerEmail: (prof as { email?: string } | null)?.email ?? 'unknown',
       orderReference: (ord as { reference?: string } | null)?.reference ?? null,
-      status: row.status as 'open' | 'awaiting_buyer' | 'resolved',
+      status: row.status as string,
       priority: row.priority as 'low' | 'normal' | 'high' | 'urgent',
       messageCount: msgs.length,
       updatedAt: row.updated_at as string,

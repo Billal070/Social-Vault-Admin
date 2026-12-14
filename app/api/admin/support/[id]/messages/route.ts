@@ -3,10 +3,23 @@ import { z } from 'zod';
 import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
+import {
+  canTransitionTicketStatus,
+  isTerminalTicketStatus,
+} from '@/lib/format/ticket-status';
 
 const replySchema = z.object({
   body: z.string().trim().min(2, 'Enter a reply message.').max(2000),
-  nextStatus: z.enum(['open', 'awaiting_buyer', 'resolved']).optional(),
+  nextStatus: z
+    .enum([
+      'open',
+      'in_progress',
+      'awaiting_buyer',
+      'waiting_for_support',
+      'resolved',
+      'closed',
+    ])
+    .optional(),
 });
 
 export async function GET(
@@ -102,6 +115,27 @@ export async function POST(
     );
   }
 
+  if (isTerminalTicketStatus(ticket.status as string)) {
+    return NextResponse.json(
+      {
+        error: 'TICKET_READ_ONLY',
+        message: 'This ticket is resolved or closed and cannot receive messages.',
+      },
+      { status: 409, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const nextStatus =
+    parsed.data.nextStatus ??
+    (ticket.status === 'waiting_for_support' ? 'in_progress' : 'awaiting_buyer');
+
+  if (!canTransitionTicketStatus(ticket.status as string, nextStatus)) {
+    return NextResponse.json(
+      { error: 'INVALID_TRANSITION', message: 'That status transition is not allowed.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
   const { data: msg, error: msgErr } = await service
     .from('ticket_messages')
     .insert({
@@ -120,7 +154,6 @@ export async function POST(
     );
   }
 
-  const nextStatus = parsed.data.nextStatus ?? 'awaiting_buyer';
   const { error: statusErr } = await service
     .from('support_tickets')
     .update({ status: nextStatus })

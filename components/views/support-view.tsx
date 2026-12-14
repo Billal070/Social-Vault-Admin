@@ -31,14 +31,18 @@ import {
 } from '@/lib/queries/admin-queries';
 import { ticketReplySchema, type TicketReplyFormValues } from '@/lib/schemas/admin';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
+import { isTerminalTicketStatus } from '@/lib/format/ticket-status';
 import type { TicketPriority, TicketStatus } from '@/lib/types/admin';
 import { cn } from '@/lib/utils';
 
 const STATUS_OPTIONS: { label: string; value: TicketStatus | 'all' }[] = [
   { label: 'All', value: 'all' },
   { label: 'Open', value: 'open' },
-  { label: 'Awaiting Buyer', value: 'awaiting_buyer' },
+  { label: 'In Progress', value: 'in_progress' },
+  { label: 'Waiting for Buyer', value: 'awaiting_buyer' },
+  { label: 'Waiting for Support', value: 'waiting_for_support' },
   { label: 'Resolved', value: 'resolved' },
+  { label: 'Closed', value: 'closed' },
 ];
 
 export function SupportView() {
@@ -73,7 +77,8 @@ export function SupportView() {
     const res = await replyMutation.mutateAsync({
       ticketId: activeTicketId,
       body: values.body,
-      nextStatus: 'awaiting_buyer',
+      nextStatus:
+        selectedTicket?.status === 'waiting_for_support' ? 'in_progress' : 'awaiting_buyer',
     });
 
     if (res.ok) {
@@ -200,7 +205,7 @@ export function SupportView() {
         <div className="flex flex-col justify-between border-b border-border lg:col-span-5 lg:border-b-0 lg:border-r">
           <div className="flex items-center justify-between border-b border-border px-4 py-3 text-xs font-medium text-muted-foreground">
             <span>Conversation Thread</span>
-            {selectedTicket && selectedTicket.status !== 'resolved' && (
+            {selectedTicket && !isTerminalTicketStatus(selectedTicket.status) && (
               <Button
                 type="button"
                 variant="ghost"
@@ -252,6 +257,12 @@ export function SupportView() {
             </div>
           )}
 
+          {selectedTicket && isTerminalTicketStatus(selectedTicket.status) ? (
+            <div className="border-t border-border p-3.5 text-xs text-muted-foreground">
+              This conversation is read-only ({selectedTicket.status}). The Buyer must open a new
+              ticket for further help.
+            </div>
+          ) : (
           <form
             onSubmit={replyForm.handleSubmit(handleReplySubmit)}
             className="border-t border-border p-3.5 space-y-2.5"
@@ -280,6 +291,7 @@ export function SupportView() {
               </Button>
             </div>
           </form>
+          )}
         </div>
 
         {/* Right Contextual Rail */}
@@ -310,7 +322,10 @@ export function SupportView() {
                 {selectedTicket ? (
                   <Select
                     value={selectedTicket.status}
-                    disabled={updateTicketMutation.isPending}
+                    disabled={
+                      updateTicketMutation.isPending ||
+                      isTerminalTicketStatus(selectedTicket.status)
+                    }
                     onValueChange={(val) =>
                       handleTicketUpdate({ status: val as TicketStatus })
                     }
@@ -324,12 +339,26 @@ export function SupportView() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="open">Open</SelectItem>
-                      <SelectItem value="awaiting_buyer">Awaiting Buyer</SelectItem>
+                      <SelectItem value="in_progress">In Progress</SelectItem>
+                      <SelectItem value="awaiting_buyer">Waiting for Buyer</SelectItem>
+                      <SelectItem value="waiting_for_support">Waiting for Support</SelectItem>
                       <SelectItem value="resolved">Resolved</SelectItem>
                     </SelectContent>
                   </Select>
                 ) : (
                   <p className="text-foreground">—</p>
+                )}
+                {selectedTicket?.status === 'resolved' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 w-full text-[11px]"
+                    disabled={updateTicketMutation.isPending}
+                    onClick={() => handleTicketUpdate({ status: 'closed' })}
+                  >
+                    Close Ticket
+                  </Button>
                 )}
               </div>
 

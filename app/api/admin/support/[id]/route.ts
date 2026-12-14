@@ -4,6 +4,7 @@ import { supportTicketUpdateSchema } from '@/lib/schemas/admin';
 import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
+import { canTransitionTicketStatus } from '@/lib/format/ticket-status';
 
 export async function PATCH(
   req: NextRequest,
@@ -44,6 +45,31 @@ export async function PATCH(
   }
 
   const service = createSupabaseServiceClient();
+
+  if (parsed.data.status !== undefined) {
+    const { data: current } = await service
+      .from('support_tickets')
+      .select('status')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!current) {
+      return NextResponse.json(
+        { error: 'NOT_FOUND', message: 'Support ticket not found.' },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
+    }
+    if (!canTransitionTicketStatus(current.status as string, parsed.data.status)) {
+      return NextResponse.json(
+        {
+          error: 'INVALID_TRANSITION',
+          message: 'Resolved and closed tickets cannot be reopened.',
+        },
+        { status: 409, headers: NO_STORE_HEADERS }
+      );
+    }
+  }
+
   const { data, error } = await service
     .from('support_tickets')
     .update(updates)
@@ -79,7 +105,7 @@ export async function PATCH(
       ok: true,
       data: {
         id: data.id as string,
-        status: data.status as 'open' | 'awaiting_buyer' | 'resolved',
+        status: data.status as string,
         priority: data.priority as 'low' | 'normal' | 'high' | 'urgent',
         updatedAt: data.updated_at as string,
       },
