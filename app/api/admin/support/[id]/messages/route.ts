@@ -7,9 +7,15 @@ import {
   canTransitionTicketStatus,
   isTerminalTicketStatus,
 } from '@/lib/format/ticket-status';
+import {
+  prepareAttachments,
+  removeUploadedAttachments,
+  uploadAttachments,
+} from '@/lib/support-attachment-server';
 
 const replySchema = z.object({
   body: z.string().trim().min(2, 'Enter a reply message.').max(2000),
+  requestId: z.string().uuid().optional(),
   nextStatus: z
     .enum([
       'open',
@@ -41,7 +47,7 @@ export async function GET(
   const { data, error } = await service
     .from('ticket_messages')
     .select(
-      'id, sender_role, body, created_at, profiles!ticket_messages_sender_user_id_fkey(email, display_name), ticket_attachments(id, original_filename, file_size_bytes, mime_type, created_at)'
+      'id, sender_role, body, created_at, profiles!ticket_messages_sender_user_id_fkey(email, display_name), ticket_attachments(id, original_filename, file_size_bytes, mime_type, created_at, deleted_at)'
     )
     .eq('ticket_id', id)
     .order('created_at', { ascending: true });
@@ -69,6 +75,7 @@ export async function GET(
         sizeBytes: Number((attachment as { file_size_bytes: number }).file_size_bytes),
         mimeType: (attachment as { mime_type: string }).mime_type,
         createdAt: (attachment as { created_at: string }).created_at,
+        deletedAt: (attachment as { deleted_at: string | null }).deleted_at ?? null,
       })),
     };
   });
@@ -91,8 +98,23 @@ export async function POST(
     );
   }
 
-  const body = await req.json().catch(() => null);
-  const parsed = replySchema.safeParse(body);
+  const contentType = req.headers.get('content-type') ?? '';
+  let rawBody: unknown;
+  let files: File[] = [];
+
+  if (contentType.includes('multipart/form-data')) {
+    const form = await req.formData();
+    rawBody = {
+      body: form.get('body'),
+      nextStatus: form.get('nextStatus') || undefined,
+      requestId: form.get('requestId') || undefined,
+    };
+    files = form.getAll('files').filter((value): value is File => value instanceof File);
+  } else {
+    rawBody = await req.json().catch(() => null);
+  }
+
+  const parsed = replySchema.safeParse(rawBody);
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -144,35 +166,54 @@ export async function POST(
     );
   }
 
-  const { data: msg, error: msgErr } = await service
-    .from('ticket_messages')
-    .insert({
-      ticket_id: id,
-      sender_user_id: auth.owner.userId,
-      sender_role: 'owner',
-      body: parsed.data.body,
-    })
-    .select('id, sender_role, body, created_at')
-    .single();
+  const prepared = files.length > 0 ? await prepareAttachments(files) : null;
+  if (prepared && !prepared.ok) {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: prepared.message },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
 
-  if (msgErr || !msg) {
+  const upload =
+    prepared && prepared.ok
+      ? await uploadAttachments(service, auth.owner.userId, prepared.items)
+      : { ok: true as const, uploaded: [] };
+
+  if (!upload.ok) {
+    return NextResponse.json(
+      { error: 'UPLOAD_FAILED', message: upload.message },
+      { status: 502, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const { data: messageId, error: msgErr } = await service.rpc(
+    'owner_send_support_message_with_attachments',
+    {
+      p_ticket_id: id,
+      p_body: parsed.data.body,
+      p_actor_user_id: auth.owner.userId,
+      p_request_id: parsed.data.requestId ?? null,
+      p_files: upload.uploaded,
+      p_next_status: nextStatus,
+    }
+  );
+
+  if (msgErr || !messageId) {
+    await removeUploadedAttachments(
+      service,
+      upload.uploaded.map((file) => file.path)
+    );
     return NextResponse.json(
       { error: 'DB_ERROR', message: msgErr?.message ?? 'Failed to send reply.' },
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
-  const { error: statusErr } = await service
-    .from('support_tickets')
-    .update({ status: nextStatus })
-    .eq('id', id);
-
-  if (statusErr) {
-    return NextResponse.json(
-      { error: 'DB_ERROR', message: statusErr.message },
-      { status: 500, headers: NO_STORE_HEADERS }
-    );
-  }
+  const { data: msg } = await service
+    .from('ticket_messages')
+    .select('id, sender_role, body, created_at')
+    .eq('id', messageId as string)
+    .single();
 
   await writeAuditLog({
     actorUserId: auth.owner.userId,
@@ -184,12 +225,12 @@ export async function POST(
     metadata: {
       previousStatus: ticket.status,
       nextStatus,
-      messageId: msg.id,
+      messageId: messageId as string,
     },
   });
 
   return NextResponse.json(
-    { ok: true, data: msg },
+    { ok: true, data: msg ?? { id: messageId } },
     { status: 201, headers: NO_STORE_HEADERS }
   );
 }

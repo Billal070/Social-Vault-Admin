@@ -4,6 +4,10 @@
     {
       "path": "/api/internal/fulfillment-sweep",
       "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/internal/ticket-attachment-cleanup",
+      "schedule": "0 1 * * *"
     }
   ]
 }

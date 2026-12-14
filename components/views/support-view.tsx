@@ -32,6 +32,11 @@ import {
 import { ticketReplySchema, type TicketReplyFormValues } from '@/lib/schemas/admin';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 import { isTerminalTicketStatus } from '@/lib/format/ticket-status';
+import {
+  SUPPORT_ATTACHMENT_EXTENSIONS,
+  validateAttachmentBatch,
+} from '@/lib/support-attachments';
+import { Plus, X } from 'lucide-react';
 import type { TicketPriority, TicketStatus } from '@/lib/types/admin';
 import { cn } from '@/lib/utils';
 
@@ -64,6 +69,7 @@ function AttachmentItem({
   const [previewUrl, setPreviewUrl] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
   const isImage = attachment.mimeType.startsWith('image/');
+  const isExpired = Boolean(attachment.deletedAt);
 
   const requestUrl = async () => {
     const response = await fetch(
@@ -117,6 +123,11 @@ function AttachmentItem({
             · {formatAttachmentBytes(attachment.sizeBytes)}
           </span>
         </span>
+        {isExpired ? (
+          <span className="shrink-0 text-[11px] text-muted-foreground">
+            Expired — Retention Period Ended
+          </span>
+        ) : (
         <span className="flex shrink-0 items-center gap-1">
           {isImage && (
             <Button
@@ -141,8 +152,9 @@ function AttachmentItem({
             Download
           </Button>
         </span>
+        )}
       </div>
-      {previewUrl && (
+      {!isExpired && previewUrl && (
         <img
           src={previewUrl}
           alt={attachment.fileName}
@@ -157,6 +169,10 @@ export function SupportView() {
   const [search, setSearch] = React.useState('');
   const [status, setStatus] = React.useState<TicketStatus | 'all'>('open');
   const [selectedTicketId, setSelectedTicketId] = React.useState<string | null>(null);
+  const [replyFiles, setReplyFiles] = React.useState<File[]>([]);
+  const [replyFileError, setReplyFileError] = React.useState<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const [replyRequestId, setReplyRequestId] = React.useState<string | null>(null);
 
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const { data, isPending } = useSupportTicketsQuery({ search, status });
@@ -182,16 +198,24 @@ export function SupportView() {
       return;
     }
 
+    const requestId = replyRequestId ?? crypto.randomUUID();
+    if (!replyRequestId) setReplyRequestId(requestId);
+
     const res = await replyMutation.mutateAsync({
       ticketId: activeTicketId,
       body: values.body,
       nextStatus:
         selectedTicket?.status === 'waiting_for_support' ? 'in_progress' : 'awaiting_buyer',
+      files: replyFiles,
+      requestId,
     });
 
     if (res.ok) {
       toast.success('Reply sent to buyer');
       replyForm.reset();
+      setReplyFiles([]);
+      setReplyFileError(null);
+      setReplyRequestId(null);
     } else if (res.code === 'BACKEND_NOT_CONNECTED') {
       toast.info('Live data is unavailable', { description: res.message });
     } else {
@@ -387,12 +411,75 @@ export function SupportView() {
             className="border-t border-border p-3.5 space-y-2.5"
             noValidate
           >
-            <Textarea
-              rows={2}
-              placeholder="Draft a buyer-safe reply..."
-              aria-label="Reply to support ticket"
-              {...replyForm.register('body')}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={SUPPORT_ATTACHMENT_EXTENSIONS.map((ext) => `.${ext}`).join(',')}
+              className="hidden"
+              onChange={(event) => {
+                const next = [...replyFiles, ...Array.from(event.target.files ?? [])];
+                const error = validateAttachmentBatch(
+                  next.map((file) => ({ name: file.name, size: file.size, type: file.type }))
+                );
+                if (error) {
+                  setReplyFileError(error);
+                } else {
+                  setReplyFiles(next);
+                  setReplyFileError(null);
+                }
+                event.target.value = '';
+              }}
             />
+
+            {replyFiles.length > 0 && (
+              <ul className="flex flex-wrap gap-1.5">
+                {replyFiles.map((file, index) => (
+                  <li
+                    key={`${file.name}-${index}`}
+                    className="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 text-[11px]"
+                  >
+                    <span className="max-w-[170px] truncate font-mono">{file.name}</span>
+                    <span className="text-muted-foreground">
+                      {Math.max(1, Math.round(file.size / 1024))} KB
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${file.name}`}
+                      onClick={() =>
+                        setReplyFiles((current) =>
+                          current.filter((_, fileIndex) => fileIndex !== index)
+                        )
+                      }
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {replyFileError && <p className="text-xs text-destructive">{replyFileError}</p>}
+
+            <div className="flex items-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Attach files"
+                className="h-9 w-9 shrink-0 rounded-full"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+              <Textarea
+                rows={2}
+                placeholder="Draft a buyer-safe reply..."
+                aria-label="Reply to support ticket"
+                className="min-w-0 flex-1"
+                {...replyForm.register('body')}
+              />
+            </div>
             <FieldError message={replyForm.formState.errors.body?.message} />
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] text-muted-foreground">

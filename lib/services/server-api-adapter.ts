@@ -103,11 +103,17 @@ export async function apiMutate<T>(
   fetchImpl: typeof fetch = fetch
 ): Promise<MutationOutcome<T>> {
   try {
+    const isFormData =
+      typeof FormData !== 'undefined' && payload instanceof FormData;
     const response = await fetchImpl(url, {
       method,
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: payload !== undefined ? JSON.stringify(payload) : undefined,
+      headers: isFormData ? undefined : { 'Content-Type': 'application/json' },
+      body: isFormData
+        ? payload
+        : payload !== undefined
+          ? JSON.stringify(payload)
+          : undefined,
       cache: 'no-store',
     });
 
@@ -450,12 +456,25 @@ export const serverApiAdminRepository: AdminDataRepository = {
     return res.items;
   },
 
-  async sendTicketReply(ticketId: string, body: string, nextStatus?: TicketStatus) {
-    return apiMutate<unknown>(
-      `/api/admin/support/${encodeURIComponent(ticketId)}/messages`,
-      'POST',
-      { body, nextStatus }
-    );
+  async sendTicketReply(
+    ticketId: string,
+    body: string,
+    nextStatus?: TicketStatus,
+    files?: File[],
+    requestId?: string
+  ) {
+    const url = `/api/admin/support/${encodeURIComponent(ticketId)}/messages`;
+
+    if (files && files.length > 0) {
+      const form = new FormData();
+      form.set('body', body);
+      if (nextStatus) form.set('nextStatus', nextStatus);
+      if (requestId) form.set('requestId', requestId);
+      for (const file of files) form.append('files', file);
+      return apiMutate<unknown>(url, 'POST', form);
+    }
+
+    return apiMutate<unknown>(url, 'POST', { body, nextStatus, requestId });
   },
 
   async updateSupportTicket(ticketId, input) {

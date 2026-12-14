@@ -493,11 +493,22 @@ export function useSendTicketReplyMutation() {
       ticketId,
       body,
       nextStatus,
+      files,
+      requestId,
     }: {
       ticketId: string;
       body: string;
       nextStatus?: TicketStatus;
-    }) => getAdminRepository().sendTicketReply(ticketId, body, nextStatus),
+      files?: File[];
+      requestId?: string;
+    }) =>
+      getAdminRepository().sendTicketReply(
+        ticketId,
+        body,
+        nextStatus,
+        files,
+        requestId
+      ),
     onSuccess: (res, vars) => {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: adminQueryKeys.ticketMessages(vars.ticketId) });

@@ -113,6 +113,7 @@ export interface TicketAttachmentItem {
   sizeBytes: number;
   mimeType: string;
   createdAt: string;
+  deletedAt?: string | null;
 }
 
 export interface TicketMessageItem {
@@ -213,7 +214,9 @@ export interface AdminDataRepository {
   sendTicketReply(
     ticketId: string,
     body: string,
-    nextStatus?: TicketStatus
+    nextStatus?: TicketStatus,
+    files?: File[],
+    requestId?: string
   ): Promise<MutationOutcome<unknown>>;
   updateSupportTicket(
     ticketId: string,
