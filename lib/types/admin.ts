@@ -390,6 +390,37 @@ export interface FulfillmentOutboxSummary {
   fetchedAt?: string;
 }
 
+export interface OrderRefundOption {
+  orderItemId: string;
+  productTitle: string;
+  quantity: number;
+  unitPriceUsdCents: number;
+  paidUsdCents: number;
+  alreadyRefundedUsdCents: number;
+  refundableUsdCents: number;
+  eligible: boolean;
+  ineligibleReason: string | null;
+  childOrderId: string | null;
+  childReference: string | null;
+}
+
+export interface OrderRefundOptions {
+  orderId: string;
+  orderReference: string;
+  publicOrderReference: string;
+  buyerEmail: string;
+  totalUsdCents: number;
+  alreadyRefundedUsdCents: number;
+  items: OrderRefundOption[];
+}
+
+export interface OrderRefundResult {
+  refundId: string;
+  amountUsdCents: number;
+  walletTransactionId: string;
+  alreadyRefunded: boolean;
+}
+
 export interface DashboardOverviewSummary {
   grossRevenueUsdCents: number | null;
   pendingCryptoDepositsCount: number | null;

@@ -20,6 +20,8 @@ import type {
   MutationOutcome,
   Order,
   OrderFulfillmentStatus,
+  OrderRefundOptions,
+  OrderRefundResult,
   PaginatedResult,
   PlatformSettings,
   Product,
@@ -172,6 +174,11 @@ export interface AdminDataRepository {
   listOrders(filters: OrderFilterParams): Promise<PaginatedResult<Order>>;
   runFulfillmentSweep(orderId?: string): Promise<MutationOutcome<FulfillmentSweepResult>>;
   getFulfillmentOutbox(): Promise<FulfillmentOutboxSummary>;
+  getOrderRefundOptions(orderId: string): Promise<OrderRefundOptions>;
+  refundOrderItem(
+    orderId: string,
+    input: { orderItemId: string; reason: string; idempotencyKey?: string }
+  ): Promise<MutationOutcome<OrderRefundResult>>;
   requestOrderDeliveryUrl(
     orderId: string
   ): Promise<MutationOutcome<{ signedUrl: string; fileName: string; expiresInSeconds: number }>>;

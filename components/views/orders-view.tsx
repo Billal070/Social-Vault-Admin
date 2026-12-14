@@ -20,6 +20,7 @@ import {
 } from '@/lib/queries/admin-queries';
 import { formatUsdCents } from '@/lib/format/currency';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
+import { OrderRefundDialog } from '@/components/views/order-refund-dialog';
 import type { OrderFulfillmentStatus } from '@/lib/types/admin';
 
 const STATUS_OPTIONS: { label: string; value: OrderFulfillmentStatus | 'all' }[] = [
@@ -46,6 +47,7 @@ const COLUMNS = [
 export function OrdersView() {
   const [search, setSearch] = React.useState('');
   const [status, setStatus] = React.useState<OrderFulfillmentStatus | 'all'>('all');
+  const [refundOrderId, setRefundOrderId] = React.useState<string | null>(null);
 
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const { data, isPending } = useOrdersQuery({ search, status });
@@ -250,11 +252,31 @@ export function OrdersView() {
                     <span>XLSX</span>
                   </Button>
                 )}
+                {order.fulfillmentStatus !== 'delivered' &&
+                  order.fulfillmentStatus !== 'refunded' && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs text-destructive hover:text-destructive"
+                    onClick={() => setRefundOrderId(order.id)}
+                  >
+                    Cancel &amp; Refund
+                  </Button>
+                )}
               </div>
             </TableCell>
           </TableRow>
         ))}
       </DataTablePanel>
+
+      <OrderRefundDialog
+        orderId={refundOrderId}
+        open={Boolean(refundOrderId)}
+        onOpenChange={(open) => {
+          if (!open) setRefundOrderId(null);
+        }}
+      />
     </div>
   );
 }

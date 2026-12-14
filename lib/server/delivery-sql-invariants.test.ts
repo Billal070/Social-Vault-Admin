@@ -144,6 +144,28 @@ test('single-product public references are decided at commit and never rewrite h
   assert.match(sql, /NEW\.reference := v_public_order_id/);
 });
 
+test('refunds are locked, idempotent and mutate money/stock exactly once', () => {
+  const schema = migration('042_owner_order_refunds_guards.sql');
+  assert.match(schema, /CONSTRAINT uq_order_refunds_order_item UNIQUE \(order_item_id\)/);
+  assert.match(schema, /trg_guard_refunded_delivery_file/);
+  assert.match(schema, /trg_guard_child_delivery_after_refund/);
+  assert.equal(occurrences(schema, 'UPDATE public.wallets'), 0);
+
+  const rpc = migration('043_owner_order_refund_rpc.sql');
+  assert.match(rpc, /p_actor_user_id[\s\S]*role = 'owner'[\s\S]*standing = 'active'/);
+  assert.match(rpc, /FROM public\.order_items oi[\s\S]*FOR UPDATE/);
+  assert.match(rpc, /FOR UPDATE OF oi|FOR UPDATE;/);
+  assert.equal(occurrences(rpc, 'UPDATE public.wallets'), 1);
+  assert.equal(occurrences(rpc, 'INSERT INTO public.wallet_transactions'), 1);
+  assert.equal(occurrences(rpc, 'INSERT INTO public.product_stock_adjustments'), 1);
+  assert.equal(occurrences(rpc, 'INSERT INTO public.order_refunds'), 1);
+  assert.match(rpc, /refunded_quantity >= v_item\.quantity/);
+  assert.match(rpc, /stock_restored_quantity = 0/);
+
+  const refine = migration('044_refine_child_refund_guard.sql');
+  assert.match(refine, /refunded_quantity < oi\.quantity/);
+});
+
 test('artifact/finalization migrations never debit wallets or deduct stock', () => {
   for (const name of ['031_platform_delivery_artifacts.sql', '032_finalize_initial_orders_only.sql']) {
     const sql = migration(name);

@@ -40,6 +40,7 @@ export const adminQueryKeys = {
     ['admin', 'delivery-sheet-tabs', spreadsheetId] as const,
   orders: (filters: OrderFilterParams) => ['admin', 'orders', filters] as const,
   fulfillmentOutbox: ['admin', 'fulfillment-outbox'] as const,
+  orderRefundOptions: (orderId: string) => ['admin', 'order-refund-options', orderId] as const,
   disputes: (filters: DisputeFilterParams) => ['admin', 'disputes', filters] as const,
   customers: (filters: CustomerFilterParams) => ['admin', 'customers', filters] as const,
   cryptoDeposits: (filters: CryptoDepositFilterParams) =>
@@ -335,6 +336,37 @@ export function useFulfillmentOutboxQuery() {
     queryKey: adminQueryKeys.fulfillmentOutbox,
     queryFn: () => getAdminRepository().getFulfillmentOutbox(),
     refetchInterval: 30_000,
+  });
+}
+
+export function useOrderRefundOptionsQuery(orderId: string | null) {
+  return useQuery({
+    queryKey: adminQueryKeys.orderRefundOptions(orderId ?? 'none'),
+    queryFn: () => getAdminRepository().getOrderRefundOptions(orderId as string),
+    enabled: Boolean(orderId),
+  });
+}
+
+export function useRefundOrderItemMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      orderId,
+      input,
+    }: {
+      orderId: string;
+      input: { orderItemId: string; reason: string; idempotencyKey?: string };
+    }) => getAdminRepository().refundOrderItem(orderId, input),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: ['admin', 'orders'] });
+        qc.invalidateQueries({ queryKey: ['admin', 'order-refund-options'] });
+        qc.invalidateQueries({ queryKey: ['admin', 'wallet-transactions'] });
+        qc.invalidateQueries({ queryKey: ['admin', 'customers'] });
+        qc.invalidateQueries({ queryKey: adminQueryKeys.fulfillmentOutbox });
+        qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
+      }
+    },
   });
 }
 

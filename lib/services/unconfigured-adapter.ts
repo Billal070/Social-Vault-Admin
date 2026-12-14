@@ -159,6 +159,22 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return { counts: { pending: 0, processing: 0, completed: 0, failed: 0 }, items: [] };
   },
 
+  async getOrderRefundOptions(orderId) {
+    return {
+      orderId,
+      orderReference: '',
+      publicOrderReference: '',
+      buyerEmail: '',
+      totalUsdCents: 0,
+      alreadyRefundedUsdCents: 0,
+      items: [],
+    };
+  },
+
+  async refundOrderItem() {
+    return notConnectedMutation('order refund');
+  },
+
   async requestOrderDeliveryUrl() {
     return notConnectedMutation('private delivery file download');
   },

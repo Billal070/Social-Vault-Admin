@@ -83,6 +83,7 @@ interface OrderItemRecord {
   product_id: string;
   productTitle: string;
   quantity: number;
+  refundedQuantity: number;
   childOrderId: string | null;
   deliveryTypeId: string | null;
 }
@@ -152,7 +153,9 @@ async function loadDelivery(
 
   const { data: itemRows } = await service
     .from('order_items')
-    .select('id, product_id, product_title_snapshot, quantity, child_order_id, delivery_type_id')
+    .select(
+      'id, product_id, product_title_snapshot, quantity, refunded_quantity, child_order_id, delivery_type_id'
+    )
     .eq('order_id', orderId);
 
   const productIds = [...new Set((itemRows ?? []).map((item) => item.product_id as string))];
@@ -172,6 +175,7 @@ async function loadDelivery(
     product_id: item.product_id as string,
     productTitle: item.product_title_snapshot as string,
     quantity: Number(item.quantity),
+    refundedQuantity: Number(item.refunded_quantity ?? 0),
     childOrderId: (item.child_order_id as string | null) ?? null,
     deliveryTypeId:
       (item.delivery_type_id as string | null) ?? productType.get(item.product_id as string) ?? null,
@@ -508,7 +512,12 @@ async function deliverAccountType(input: {
   retentionDays: number;
 }): Promise<'delivered' | 'skipped'> {
   const { service, loaded, deliveryType, child, items } = input;
-  const required = items.reduce((sum, item) => sum + item.quantity, 0);
+
+  // Refunded order items are never delivered again.
+  const activeItems = items.filter((item) => item.refundedQuantity < item.quantity);
+  if (activeItems.length === 0) return 'skipped';
+
+  const required = activeItems.reduce((sum, item) => sum + item.quantity, 0);
   if (required <= 0) return 'skipped';
 
   const { data: existingRows } = await service
@@ -606,7 +615,7 @@ async function deliverAccountType(input: {
           const id = await insertReservation(service, {
             deliveryTypeId: deliveryType.id,
             orderId: loaded.orderId,
-            orderItemId: items[0].id,
+            orderItemId: activeItems[0].id,
             childOrderId: child.id,
             buyerUserId: loaded.buyerUserId,
             spreadsheetId,
@@ -734,6 +743,8 @@ async function deliverAccountType(input: {
     { onConflict: 'storage_path' }
   );
   if (metadataError) {
+    // No metadata means the Buyer can never see it: remove the orphan object.
+    await service.storage.from('private-deliveries').remove([storagePath]);
     throw new Error(`Delivery metadata failed: ${metadataError.message}`);
   }
 
@@ -807,7 +818,7 @@ export async function processPlatformDelivery(
   const childErrors: string[] = [];
 
   for (const child of loaded.children) {
-    if (child.delivery_status === 'delivered') continue;
+    if (child.delivery_status === 'delivered' || child.delivery_status === 'refunded') continue;
 
     const childItems = loaded.items.filter((item) => item.childOrderId === child.id);
     const byType = new Map<string, OrderItemRecord[]>();
@@ -861,14 +872,27 @@ export async function processPlatformDelivery(
       continue;
     }
 
-    await service
+    // Conditional update: a refund that won the race sets 'refunded' and this
+    // update then affects zero rows (the DB trigger also rejects it).
+    const { data: marked, error: childUpdateError } = await service
       .from('platform_child_orders')
       .update({
         delivery_status: 'delivered',
         delivered_at: new Date().toISOString(),
         last_error: null,
       })
-      .eq('id', child.id);
+      .eq('id', child.id)
+      .neq('delivery_status', 'refunded')
+      .select('id');
+
+    if (childUpdateError) {
+      throw new Error(`Failed to mark child order delivered: ${childUpdateError.message}`);
+    }
+    if (!marked || marked.length === 0) {
+      throw new Error(
+        `Platform ${child.reference} was refunded while delivery was running. Delivery aborted.`
+      );
+    }
   }
 
   if (childErrors.length > 0) {

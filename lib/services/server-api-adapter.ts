@@ -23,6 +23,8 @@ import type {
   InventorySyncSource,
   MutationOutcome,
   Order,
+  OrderRefundOptions,
+  OrderRefundResult,
   PaginatedResult,
   PlatformSettings,
   Product,
@@ -324,6 +326,29 @@ export const serverApiAdminRepository: AdminDataRepository = {
       counts: { pending: 0, processing: 0, completed: 0, failed: 0 },
       items: [],
     });
+  },
+
+  async getOrderRefundOptions(orderId: string) {
+    return apiGet<OrderRefundOptions>(
+      `/api/admin/orders/${encodeURIComponent(orderId)}/refund`,
+      {
+        orderId,
+        orderReference: '',
+        publicOrderReference: '',
+        buyerEmail: '',
+        totalUsdCents: 0,
+        alreadyRefundedUsdCents: 0,
+        items: [],
+      }
+    );
+  },
+
+  async refundOrderItem(orderId, input) {
+    return apiMutate<OrderRefundResult>(
+      `/api/admin/orders/${encodeURIComponent(orderId)}/refund`,
+      'POST',
+      input
+    );
   },
 
   async requestOrderDeliveryUrl(orderId: string) {
