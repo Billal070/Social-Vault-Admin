@@ -26,6 +26,8 @@ Versions `010`–`012` are reserved for pending storefront, crypto-channel, and 
 
 > Migration history note: the Production project was originally provisioned manually. Its `supabase_migrations.schema_migrations` history was reconciled against the verified schema; never run `supabase db push` without comparing history first.
 
+> **Deposit system (054):** `054_deposit_quotes_fees_and_binance_pay.sql` is additive. It adds Binance Pay, fees, processing times, deposit rate/quote settings, `deposit_quotes`, and the Buyer RPCs `get_public_deposit_config`, `create_deposit_quote`, `submit_deposit_payment`. Apply it before deploying the matching Admin/Buyer release: it revokes direct Buyer `INSERT` on `crypto_deposit_requests`, so older Buyer builds can no longer submit deposits once it runs. The Owner approval/wallet-crediting RPCs are unchanged.
+
 ---
 
 ## 2. Controlled Single-Owner Bootstrap
