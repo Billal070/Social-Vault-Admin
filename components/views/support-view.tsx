@@ -45,6 +45,114 @@ const STATUS_OPTIONS: { label: string; value: TicketStatus | 'all' }[] = [
   { label: 'Closed', value: 'closed' },
 ];
 
+function formatAttachmentBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) return `${mb.toFixed(2)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function AttachmentItem({
+  ticketId,
+  attachment,
+}: {
+  ticketId: string;
+  attachment: NonNullable<
+    import('@/lib/services/repository').TicketMessageItem['attachments']
+  >[number];
+}) {
+  const [previewUrl, setPreviewUrl] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(false);
+  const isImage = attachment.mimeType.startsWith('image/');
+
+  const requestUrl = async () => {
+    const response = await fetch(
+      `/api/admin/support/${ticketId}/attachments/${attachment.id}`,
+      { method: 'POST', cache: 'no-store' }
+    );
+    const json = (await response.json().catch(() => ({}))) as {
+      data?: { signedUrl: string; fileName: string };
+    };
+    return response.ok && json.data?.signedUrl ? json.data : null;
+  };
+
+  const handleDownload = async () => {
+    setLoading(true);
+    const file = await requestUrl();
+    setLoading(false);
+    if (!file) {
+      toast.error('Attachment download is unavailable.');
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = file.signedUrl;
+    link.download = file.fileName;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  const handlePreview = async () => {
+    if (previewUrl) {
+      setPreviewUrl(null);
+      return;
+    }
+    setLoading(true);
+    const file = await requestUrl();
+    setLoading(false);
+    if (!file) {
+      toast.error('Attachment preview is unavailable.');
+      return;
+    }
+    setPreviewUrl(file.signedUrl);
+  };
+
+  return (
+    <li className="rounded-md border border-border bg-card/60 px-2.5 py-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate font-mono text-[11px] text-foreground">
+          {attachment.fileName}{' '}
+          <span className="text-muted-foreground">
+            · {formatAttachmentBytes(attachment.sizeBytes)}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1">
+          {isImage && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => void handlePreview()}
+              disabled={loading}
+            >
+              {previewUrl ? 'Hide' : 'Preview'}
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-6 px-2 text-[11px]"
+            onClick={() => void handleDownload()}
+            disabled={loading}
+          >
+            Download
+          </Button>
+        </span>
+      </div>
+      {previewUrl && (
+        <img
+          src={previewUrl}
+          alt={attachment.fileName}
+          className="mt-2 max-h-56 rounded-md border border-border object-contain"
+        />
+      )}
+    </li>
+  );
+}
+
 export function SupportView() {
   const [search, setSearch] = React.useState('');
   const [status, setStatus] = React.useState<TicketStatus | 'all'>('open');
@@ -241,6 +349,17 @@ export function SupportView() {
                     </span>
                   </div>
                   <p className="text-foreground whitespace-pre-wrap">{msg.body}</p>
+                  {(msg.attachments ?? []).length > 0 && selectedTicket && (
+                    <ul className="mt-2 space-y-1.5">
+                      {(msg.attachments ?? []).map((attachment) => (
+                        <AttachmentItem
+                          key={attachment.id}
+                          ticketId={selectedTicket.id}
+                          attachment={attachment}
+                        />
+                      ))}
+                    </ul>
+                  )}
                 </div>
               ))}
             </div>

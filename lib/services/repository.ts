@@ -107,6 +107,14 @@ export interface DisputeResolutionInput {
   refundUsd?: string;
 }
 
+export interface TicketAttachmentItem {
+  id: string;
+  fileName: string;
+  sizeBytes: number;
+  mimeType: string;
+  createdAt: string;
+}
+
 export interface TicketMessageItem {
   id: string;
   senderRole: 'buyer' | 'owner';
@@ -114,6 +122,7 @@ export interface TicketMessageItem {
   senderName: string;
   body: string;
   createdAt: string;
+  attachments?: TicketAttachmentItem[];
 }
 
 export interface FulfillmentSweepResult {

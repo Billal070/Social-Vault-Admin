@@ -41,7 +41,7 @@ export async function GET(
   const { data, error } = await service
     .from('ticket_messages')
     .select(
-      'id, sender_role, body, created_at, profiles!ticket_messages_sender_user_id_fkey(email, display_name)'
+      'id, sender_role, body, created_at, profiles!ticket_messages_sender_user_id_fkey(email, display_name), ticket_attachments(id, original_filename, file_size_bytes, mime_type, created_at)'
     )
     .eq('ticket_id', id)
     .order('created_at', { ascending: true });
@@ -55,6 +55,7 @@ export async function GET(
 
   const items = (data ?? []).map((row) => {
     const prof = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
+    const attachments = Array.isArray(row.ticket_attachments) ? row.ticket_attachments : [];
     return {
       id: row.id as string,
       senderRole: row.sender_role as 'buyer' | 'owner',
@@ -62,6 +63,13 @@ export async function GET(
       senderName: (prof as { display_name?: string } | null)?.display_name ?? '',
       body: row.body as string,
       createdAt: row.created_at as string,
+      attachments: attachments.map((attachment) => ({
+        id: (attachment as { id: string }).id,
+        fileName: (attachment as { original_filename: string }).original_filename,
+        sizeBytes: Number((attachment as { file_size_bytes: number }).file_size_bytes),
+        mimeType: (attachment as { mime_type: string }).mime_type,
+        createdAt: (attachment as { created_at: string }).created_at,
+      })),
     };
   });
 
