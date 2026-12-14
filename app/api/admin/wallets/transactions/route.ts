@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   let query = service
     .from('wallet_transactions')
     .select(
-      'id, type, amount_usd_cents, balance_after_usd_cents, reference, note, created_at, profiles!wallet_transactions_user_id_fkey(email)'
+      'id, public_reference, type, amount_usd_cents, balance_after_usd_cents, reference, note, created_at, profiles!wallet_transactions_user_id_fkey(email)'
     )
     .order('created_at', { ascending: false })
     .limit(250);
@@ -36,6 +36,7 @@ export async function GET(req: NextRequest) {
     const prof = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
     return {
       id: row.id as string,
+      publicReference: (row.public_reference as string | null) ?? undefined,
       buyerEmail: (prof as { email?: string } | null)?.email ?? 'unknown',
       type: row.type as
         | 'crypto_deposit'
@@ -55,6 +56,7 @@ export async function GET(req: NextRequest) {
       (tx) =>
         tx.buyerEmail.toLowerCase().includes(search) ||
         tx.reference.toLowerCase().includes(search) ||
+        (tx.publicReference ?? '').toLowerCase().includes(search) ||
         tx.note.toLowerCase().includes(search)
     );
   }

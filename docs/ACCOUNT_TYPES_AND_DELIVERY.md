@@ -63,6 +63,29 @@ Highlighting: delivered rows are light green; the latest durably delivered FIFO 
 
 Product stock is Owner-managed and independent of sheet row counts. Checkout eligibility and stock deduction use Admin product stock only. The sheet count affects fulfillment timing, never checkout or stock.
 
+## Automatic fulfillment
+
+After checkout commits, the Buyer server calls the Admin fast path
+(`POST /api/internal/fulfill-order`) with an HMAC signature. The Admin claims the
+order's durable outbox job and runs the FIFO delivery. If dispatch fails, the
+paid order is untouched and the job stays pending.
+
+A scheduled sweep (`GET /api/internal/fulfillment-sweep`, Vercel Cron with
+`CRON_SECRET`, or an HMAC-signed POST) is the safety net. The Owner's
+**Run Fulfillment Sweep** button remains a manual diagnostic.
+
+Required server environment:
+
+- Buyer deployment: `ADMIN_APP_URL`, `INTERNAL_FULFILLMENT_SECRET`
+- Admin deployment: `INTERNAL_FULFILLMENT_SECRET`, `CRON_SECRET`
+- Never expose these with a `NEXT_PUBLIC_` prefix.
+
+## Buyer delivery refresh
+
+The Buyer delivery cards poll every 15 seconds only while a platform is
+Pending/Processing, and stop once everything is Delivered or Failed. Delivered
+platforms stay downloadable even when another platform is still pending.
+
 ## Legacy data
 
 `vault_items`, `inventory_sync_sources` and related tables are preserved read-only for historical records. They are no longer part of the active delivery path. Do not drop them without a separate approved migration.

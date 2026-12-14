@@ -17,6 +17,7 @@ import type {
   CustomerStanding,
   DashboardOverviewSummary,
   DeliverySheetTab,
+  FulfillmentOutboxSummary,
   DeliveryType,
   Dispute,
   InventorySyncSource,
@@ -316,6 +317,13 @@ export const serverApiAdminRepository: AdminDataRepository = {
       'POST',
       orderId ? { orderId } : {}
     );
+  },
+
+  async getFulfillmentOutbox() {
+    return apiGet<FulfillmentOutboxSummary>('/api/admin/fulfillment/jobs', {
+      counts: { pending: 0, processing: 0, completed: 0, failed: 0 },
+      items: [],
+    });
   },
 
   async requestOrderDeliveryUrl(orderId: string) {

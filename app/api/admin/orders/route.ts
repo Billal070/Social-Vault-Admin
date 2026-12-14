@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
   let query = service
     .from('orders')
     .select(
-      'id, reference, total_usd_cents, fulfillment_status, created_at, profiles!orders_user_id_fkey(email), order_items(product_title_snapshot, quantity), private_delivery_files(id, revoked_at)'
+      'id, reference, total_usd_cents, fulfillment_status, created_at, profiles!orders_user_id_fkey(email), order_items(product_id, product_title_snapshot, quantity), private_delivery_files(id, revoked_at), platform_child_orders(reference, platform)'
     )
     .order('created_at', { ascending: false })
     .limit(200);
@@ -54,9 +54,28 @@ export async function GET(req: NextRequest) {
     const hasActiveFile = files.some((f) => !(f as { revoked_at?: string | null }).revoked_at);
     const rawStatus = String(row.fulfillment_status);
 
+    const children = (Array.isArray(row.platform_child_orders)
+      ? row.platform_child_orders
+      : []) as Array<{ reference?: string; platform?: string }>;
+    const platformReferences = children
+      .map((child) => child.reference)
+      .filter((reference): reference is string => Boolean(reference))
+      .sort();
+    const distinctProducts = new Set(
+      orderItems.map((item) => (item as { product_id?: string }).product_id)
+    ).size;
+    const isMultiProduct = distinctProducts > 1;
+    const publicOrderReference =
+      !isMultiProduct && platformReferences[0]
+        ? platformReferences[0]
+        : (row.reference as string);
+
     return {
       id: row.id as string,
       reference: row.reference as string,
+      publicOrderReference,
+      isMultiProduct,
+      platformReferences,
       buyerEmail: (prof as { email?: string } | null)?.email ?? 'unknown',
       productTitle:
         orderItems.length > 1
@@ -79,6 +98,7 @@ export async function GET(req: NextRequest) {
     items = items.filter(
       (o) =>
         o.reference.toLowerCase().includes(search) ||
+        o.publicOrderReference.toLowerCase().includes(search) ||
         o.buyerEmail.toLowerCase().includes(search) ||
         o.productTitle.toLowerCase().includes(search)
     );

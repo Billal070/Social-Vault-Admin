@@ -155,6 +155,10 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('fulfillment outbox sweep');
   },
 
+  async getFulfillmentOutbox() {
+    return { counts: { pending: 0, processing: 0, completed: 0, failed: 0 }, items: [] };
+  },
+
   async requestOrderDeliveryUrl() {
     return notConnectedMutation('private delivery file download');
   },

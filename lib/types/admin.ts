@@ -131,6 +131,9 @@ export type OrderFulfillmentStatus =
 export interface Order {
   id: string;
   reference: string;
+  publicOrderReference?: string;
+  isMultiProduct?: boolean;
+  platformReferences?: string[];
   buyerEmail: string;
   productTitle: string;
   quantity: number;
@@ -209,6 +212,7 @@ export type WalletTransactionType =
 
 export interface WalletTransaction {
   id: string;
+  publicReference?: string;
   buyerEmail: string;
   type: WalletTransactionType;
   amountUsdCents: number;
@@ -362,6 +366,28 @@ export interface OwnerAnalytics {
   productPerformance: OwnerAnalyticsProductPerformance[];
   recentOrders: OwnerAnalyticsRecentOrder[];
   recentActivity: OwnerAnalyticsRecentActivity[];
+}
+
+export type FulfillmentJobStatus = 'pending' | 'processing' | 'completed' | 'failed';
+
+export interface FulfillmentJobSummary {
+  id: string;
+  orderId: string;
+  orderReference: string;
+  jobType: string;
+  status: FulfillmentJobStatus;
+  attempts: number;
+  maxAttempts: number;
+  nextRetryAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FulfillmentOutboxSummary {
+  counts: Record<FulfillmentJobStatus, number>;
+  items: FulfillmentJobSummary[];
+  fetchedAt?: string;
 }
 
 export interface DashboardOverviewSummary {

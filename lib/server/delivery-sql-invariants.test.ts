@@ -109,6 +109,41 @@ test('checkout snapshots the Account Type and reserves no vault rows', () => {
   assert.match(sql, /delivery_type_id/);
 });
 
+test('wallet public references are generated, unique and never mutate the append-only ledger', () => {
+  const sql = migration('038_public_wallet_references.sql');
+  assert.match(sql, /GENERATED ALWAYS AS/);
+  assert.match(sql, /'TXN-'/);
+  assert.match(sql, /idx_wallet_transactions_public_reference/);
+  assert.doesNotMatch(sql, /UPDATE public\.wallet_transactions/);
+  assert.match(sql, /oi\.product_title_snapshot/);
+  assert.match(sql, /o\.reference/);
+  assert.match(sql, /BEFORE INSERT ON public\.wallet_transactions/);
+});
+
+test('the scheduled fulfillment sweep is cron/HMAC protected and reuses the bounded sweep', () => {
+  const vercel = readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8');
+  assert.match(vercel, /\/api\/internal\/fulfillment-sweep/);
+
+  const route = readFileSync(
+    path.join(process.cwd(), 'app', 'api', 'internal', 'fulfillment-sweep', 'route.ts'),
+    'utf8'
+  );
+  assert.match(route, /CRON_SECRET/);
+  assert.match(route, /verifyInternalHmacRequest/);
+  assert.match(route, /runBoundedFulfillmentSweep/);
+  assert.match(route, /export async function GET/);
+  assert.match(route, /export async function POST/);
+});
+
+test('single-product public references are decided at commit and never rewrite history', () => {
+  const sql = migration('040_single_product_parent_reference.sql');
+  assert.match(sql, /CREATE CONSTRAINT TRIGGER/);
+  assert.match(sql, /DEFERRABLE INITIALLY DEFERRED/);
+  assert.match(sql, /count\(DISTINCT oi\.product_id\)/);
+  assert.match(sql, /v_parent_reference LIKE 'SV-%'/);
+  assert.match(sql, /NEW\.reference := v_public_order_id/);
+});
+
 test('artifact/finalization migrations never debit wallets or deduct stock', () => {
   for (const name of ['031_platform_delivery_artifacts.sql', '032_finalize_initial_orders_only.sql']) {
     const sql = migration(name);

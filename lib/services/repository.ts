@@ -15,6 +15,7 @@ import type {
   DeliveryType,
   Dispute,
   DisputeStatus,
+  FulfillmentOutboxSummary,
   InventorySyncSource,
   MutationOutcome,
   Order,
@@ -170,6 +171,7 @@ export interface AdminDataRepository {
   listDeliveryTypeSheetTabs(spreadsheetId: string): Promise<DeliverySheetTab[]>;
   listOrders(filters: OrderFilterParams): Promise<PaginatedResult<Order>>;
   runFulfillmentSweep(orderId?: string): Promise<MutationOutcome<FulfillmentSweepResult>>;
+  getFulfillmentOutbox(): Promise<FulfillmentOutboxSummary>;
   requestOrderDeliveryUrl(
     orderId: string
   ): Promise<MutationOutcome<{ signedUrl: string; fileName: string; expiresInSeconds: number }>>;

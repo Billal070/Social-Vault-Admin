@@ -101,6 +101,49 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  // Recent Orders widget: expose the same public Order ID as the Orders page.
+  const analytics = analyticsRes.data ?? null;
+  const recentOrders = (analytics?.recentOrders ?? []) as Array<{
+    id?: string;
+    reference?: string;
+  }>;
+  if (recentOrders.length > 0) {
+    const recentIds = recentOrders
+      .map((order) => order.id)
+      .filter((id): id is string => Boolean(id));
+
+    const [{ data: recentItems }, { data: recentChildren }] = await Promise.all([
+      service.from('order_items').select('order_id, product_id').in('order_id', recentIds),
+      service
+        .from('platform_child_orders')
+        .select('parent_order_id, reference')
+        .in('parent_order_id', recentIds)
+        .order('reference', { ascending: true }),
+    ]);
+
+    const distinctProducts = new Map<string, Set<string>>();
+    for (const item of recentItems ?? []) {
+      const set = distinctProducts.get(item.order_id as string) ?? new Set<string>();
+      set.add(item.product_id as string);
+      distinctProducts.set(item.order_id as string, set);
+    }
+
+    const firstChild = new Map<string, string>();
+    for (const childRow of recentChildren ?? []) {
+      const parentId = childRow.parent_order_id as string;
+      if (!firstChild.has(parentId)) firstChild.set(parentId, childRow.reference as string);
+    }
+
+    analytics.recentOrders = recentOrders.map((order) => {
+      const child = order.id ? firstChild.get(order.id) : undefined;
+      const isMulti = order.id ? (distinctProducts.get(order.id)?.size ?? 0) > 1 : false;
+      return {
+        ...order,
+        reference: !isMulti && child ? child : order.reference,
+      };
+    });
+  }
+
   const metricsRow = Array.isArray(metricsRes.data) ? metricsRes.data[0] : metricsRes.data;
   const stockMap = new Map<string, number>(
     (Array.isArray(stockRes.data) ? stockRes.data : []).map((row) => [
@@ -190,7 +233,7 @@ export async function GET(req: NextRequest) {
       openDisputes,
       lowStockProducts,
       recentAuditLogs,
-      analytics: analyticsRes.data ?? null,
+      analytics,
       meta: {
         backendStatus: 'connected',
         fetchedAt: new Date().toISOString(),

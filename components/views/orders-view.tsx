@@ -13,6 +13,7 @@ import {
   SegmentedFilter,
 } from '@/components/admin/shared';
 import {
+  useFulfillmentOutboxQuery,
   useOrderDeliveryUrlMutation,
   useOrdersQuery,
   useRunFulfillmentSweepMutation,
@@ -50,8 +51,11 @@ export function OrdersView() {
   const { data, isPending } = useOrdersQuery({ search, status });
   const sweepMutation = useRunFulfillmentSweepMutation();
   const deliveryUrlMutation = useOrderDeliveryUrlMutation();
+  const outboxQuery = useFulfillmentOutboxQuery();
 
   const isConnected = data?.meta.backendStatus === 'connected';
+  const outbox = outboxQuery.data;
+  const activeJobs = (outbox?.items ?? []).filter((job) => job.status !== 'completed').slice(0, 5);
 
   const handleRunSweep = async (orderId?: string) => {
     const res = await sweepMutation.mutateAsync(orderId);
@@ -109,6 +113,63 @@ export function OrdersView() {
         text="Order execution, lease-based XLSX delivery, and private Storage file signing run exclusively server-side."
       />
 
+      {outbox && (
+        <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-foreground">Fulfillment Outbox</h2>
+            <span className="text-[11px] text-muted-foreground">
+              Durable jobs · auto-refreshes every 30s
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(
+              [
+                ['pending', 'Pending', 'text-sv-primary'],
+                ['processing', 'Processing', 'text-amber-600 dark:text-amber-400'],
+                ['completed', 'Delivered', 'text-emerald-600 dark:text-emerald-400'],
+                ['failed', 'Retryable / Failed', 'text-destructive'],
+              ] as const
+            ).map(([key, label, tone]) => (
+              <div key={key} className="rounded-lg border border-border bg-muted/30 px-3 py-2">
+                <div className="text-[11px] text-muted-foreground">{label}</div>
+                <div className={`font-mono text-lg font-semibold tabular-nums ${tone}`}>
+                  {outbox.counts[key]}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {activeJobs.length > 0 && (
+            <ul className="divide-y divide-border text-xs">
+              {activeJobs.map((job) => (
+                <li key={job.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
+                  <div className="min-w-0">
+                    <p className="font-medium text-foreground">
+                      {job.orderReference} · <span className="capitalize">{job.status}</span>
+                    </p>
+                    <p className="text-muted-foreground">
+                      Attempt {job.attempts}/{job.maxAttempts}
+                      {job.nextRetryAt
+                        ? ` · next retry ${new Date(job.nextRetryAt).toLocaleString()}`
+                        : ''}
+                    </p>
+                    {job.lastError && (
+                      <p className="max-w-xl truncate text-[11px] text-muted-foreground">
+                        {job.lastError}
+                      </p>
+                    )}
+                  </div>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {job.jobType.replace(/_/g, ' ')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <SearchInput
           value={search}
@@ -135,7 +196,14 @@ export function OrdersView() {
         {data?.items.map((order) => (
           <TableRow key={order.id}>
             <TableCell className="font-mono text-xs font-medium text-foreground">
-              {order.reference}
+              <div>{order.publicOrderReference ?? order.reference}</div>
+              <div className="font-sans text-[11px] font-normal text-muted-foreground">
+                {order.isMultiProduct
+                  ? 'Parent order'
+                  : (order.platformReferences?.length ?? 0) > 0
+                    ? 'Platform order'
+                    : 'Order'}
+              </div>
             </TableCell>
             <TableCell className="text-xs text-muted-foreground">{order.buyerEmail}</TableCell>
             <TableCell className="text-sm text-foreground">{order.productTitle}</TableCell>

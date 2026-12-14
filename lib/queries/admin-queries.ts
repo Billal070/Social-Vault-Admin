@@ -39,6 +39,7 @@ export const adminQueryKeys = {
   deliverySheetTabs: (spreadsheetId: string) =>
     ['admin', 'delivery-sheet-tabs', spreadsheetId] as const,
   orders: (filters: OrderFilterParams) => ['admin', 'orders', filters] as const,
+  fulfillmentOutbox: ['admin', 'fulfillment-outbox'] as const,
   disputes: (filters: DisputeFilterParams) => ['admin', 'disputes', filters] as const,
   customers: (filters: CustomerFilterParams) => ['admin', 'customers', filters] as const,
   cryptoDeposits: (filters: CryptoDepositFilterParams) =>
@@ -326,6 +327,14 @@ export function useRunFulfillmentSweepMutation() {
         qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
       }
     },
+  });
+}
+
+export function useFulfillmentOutboxQuery() {
+  return useQuery({
+    queryKey: adminQueryKeys.fulfillmentOutbox,
+    queryFn: () => getAdminRepository().getFulfillmentOutbox(),
+    refetchInterval: 30_000,
   });
 }
 

@@ -72,7 +72,7 @@ const DEPOSIT_COLUMNS = [
 const LEDGER_COLUMNS = [
   { key: 'buyer', label: 'Buyer Account' },
   { key: 'type', label: 'Transaction Type' },
-  { key: 'reference', label: 'Reference / Tx Hash' },
+  { key: 'reference', label: 'Transaction ID / Ref' },
   { key: 'delta', label: 'Amount (USD)', align: 'right' as const },
   { key: 'balance', label: 'Balance After (USD)', align: 'right' as const },
   { key: 'createdAt', label: 'Timestamp' },
@@ -330,7 +330,12 @@ export function WalletsView() {
                 <TableCell className="text-xs capitalize text-muted-foreground">
                   {tx.type.replace('_', ' ')}
                 </TableCell>
-                <TableCell className="font-mono text-xs text-foreground">{tx.reference}</TableCell>
+                <TableCell className="font-mono text-xs text-foreground">
+                  <div>{tx.publicReference ?? tx.reference}</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {tx.type === 'order_purchase' ? tx.note : tx.reference}
+                  </div>
+                </TableCell>
                 <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
                   {tx.amountUsdCents > 0 ? '+' : ''}
                   {formatUsdCents(tx.amountUsdCents)}
