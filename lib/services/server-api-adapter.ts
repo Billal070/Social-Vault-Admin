@@ -17,6 +17,7 @@ import type {
   CustomerStanding,
   DashboardOverviewSummary,
   DeliverySheetTab,
+  DepositPaymentMethod,
   FulfillmentOutboxSummary,
   DeliveryType,
   Dispute,
@@ -408,6 +409,22 @@ export const serverApiAdminRepository: AdminDataRepository = {
         ...emptyFallback(),
         summary: null,
       }
+    );
+  },
+
+  async listDepositPaymentMethods() {
+    const res = await apiGet<{ items: DepositPaymentMethod[] }>(
+      '/api/admin/deposit-methods',
+      { items: [] }
+    );
+    return res.items ?? [];
+  },
+
+  async updateDepositPaymentMethod(methodId, input) {
+    return apiMutate<DepositPaymentMethod>(
+      `/api/admin/deposit-methods/${encodeURIComponent(methodId)}`,
+      'PATCH',
+      input
     );
   },
 

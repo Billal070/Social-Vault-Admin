@@ -48,6 +48,30 @@ export async function POST(
       );
     }
 
+    const { data: deposit } = await service
+      .from('crypto_deposit_requests')
+      .select('expected_usd_cents, status')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!deposit) {
+      return NextResponse.json(
+        { error: 'NOT_FOUND', message: 'Deposit request not found.' },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    if (approvedCents > Number(deposit.expected_usd_cents)) {
+      return NextResponse.json(
+        {
+          error: 'VALIDATION_ERROR',
+          message:
+            'Approved amount cannot exceed the quoted amount without a separately authorized override.',
+        },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
     const { data, error } = await service.rpc('approve_crypto_deposit', {
       p_deposit_id: id,
       p_approved_usd_cents: approvedCents,

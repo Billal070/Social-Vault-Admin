@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { Coins, Plus, ShieldCheck, Wallet } from 'lucide-react';
+import { AlertTriangle, Coins, Plus, ShieldCheck, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -141,6 +141,22 @@ export function WalletsView() {
     setOwnerNote('');
   };
 
+  const handleViewProof = async (depositId: string) => {
+    const response = await fetch(`/api/admin/wallets/deposits/${depositId}/proof`, {
+      method: 'POST',
+      cache: 'no-store',
+    });
+    const json = (await response.json().catch(() => ({}))) as {
+      data?: { signedUrl?: string };
+      message?: string;
+    };
+    if (!response.ok || !json.data?.signedUrl) {
+      toast.error('Proof unavailable', { description: json.message });
+      return;
+    }
+    window.open(json.data.signedUrl, '_blank', 'noopener');
+  };
+
   const handleConfirmReview = async () => {
     if (!reviewDeposit || ownerNote.trim().length < 3) {
       toast.error('Enter a verification note before confirming.');
@@ -259,9 +275,22 @@ export function WalletsView() {
           >
             {depositsQuery.data?.items.map((dep) => (
               <TableRow key={dep.id}>
-                <TableCell className="text-xs text-foreground">{dep.buyerEmail}</TableCell>
+                <TableCell className="text-xs text-foreground">
+                  <div>{dep.buyerEmail}</div>
+                  <div className="font-mono text-[11px] text-muted-foreground">
+                    {dep.publicDepositReference ?? 'DEP-…'}
+                  </div>
+                </TableCell>
                 <TableCell className="text-xs font-medium text-foreground">
-                  {dep.cryptoAsset} · {dep.network}
+                  <div>
+                    {dep.cryptoAsset} · {dep.network}
+                  </div>
+                  <div className="text-[11px] font-normal text-muted-foreground tabular-nums">
+                    {dep.expectedUsdtAmount != null
+                      ? `${dep.expectedUsdtAmount.toFixed(2)} USDT`
+                      : 'USDT amount not recorded'}
+                    {dep.rateUsdtUsd != null ? ` · 1 USDT = $${dep.rateUsdtUsd.toFixed(2)}` : ''}
+                  </div>
                 </TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground">
                   {truncateHash(dep.txHash)}
@@ -379,6 +408,55 @@ export function WalletsView() {
                 <p className="font-mono">
                   <span className="text-muted-foreground">Tx Hash:</span> {reviewDeposit.txHash}
                 </p>
+                <p>
+                  <span className="text-muted-foreground">Public Ref:</span>{' '}
+                  <span className="font-mono font-medium text-foreground">
+                    {reviewDeposit.publicDepositReference ?? 'DEP-…'}
+                  </span>
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Requested:</span>{' '}
+                  <span className="tabular-nums">
+                    {formatUsdCents(reviewDeposit.expectedUsdCents)}
+                    {reviewDeposit.expectedUsdtAmount != null
+                      ? ` (${reviewDeposit.expectedUsdtAmount.toFixed(2)} USDT)`
+                      : ''}
+                  </span>
+                  {reviewDeposit.rateUsdtUsd != null && (
+                    <span className="text-muted-foreground">
+                      {' '}
+                      · rate {reviewDeposit.rateUsdtUsd.toFixed(6)}
+                    </span>
+                  )}
+                </p>
+                {reviewDeposit.paymentAddressSnapshot && (
+                  <p className="font-mono">
+                    <span className="text-muted-foreground">Address snapshot:</span>{' '}
+                    {reviewDeposit.paymentAddressSnapshot}
+                  </p>
+                )}
+                {reviewDeposit.paymentInstructionsSnapshot && (
+                  <p className="text-muted-foreground">
+                    {reviewDeposit.paymentInstructionsSnapshot}
+                  </p>
+                )}
+                {reviewDeposit.duplicateTxid && (
+                  <p className="flex items-center gap-1.5 font-medium text-destructive">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    This TXID appears on more than one deposit request.
+                  </p>
+                )}
+                {reviewDeposit.proofStoragePath && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-1 h-7 text-[11px]"
+                    onClick={() => void handleViewProof(reviewDeposit.id)}
+                  >
+                    View payment proof
+                  </Button>
+                )}
               </div>
 
               <div className="grid grid-cols-3 gap-2">
@@ -409,6 +487,14 @@ export function WalletsView() {
                     onChange={(e) => setApprovedUsd(e.target.value)}
                     className="font-mono tabular-nums"
                   />
+                  <p className="rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                    This will credit exactly{' '}
+                    <span className="font-mono font-semibold text-foreground">
+                      {formatUsdCents(Math.round(Number(approvedUsd || 0) * 100))}
+                    </span>{' '}
+                    to the Buyer wallet. It cannot exceed the quoted{' '}
+                    {formatUsdCents(reviewDeposit.expectedUsdCents)}.
+                  </p>
                 </div>
               )}
 

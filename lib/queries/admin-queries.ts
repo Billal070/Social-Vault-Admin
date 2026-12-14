@@ -20,6 +20,7 @@ import type {
   CategoryFormValues,
   CouponFormValues,
   DeliveryTypeFormValues,
+  DepositPaymentMethodUpdateValues,
   InventorySyncSourceFormValues,
   InventorySyncSourceMappingValues,
   PlatformSettingsFormValues,
@@ -45,6 +46,7 @@ export const adminQueryKeys = {
   customers: (filters: CustomerFilterParams) => ['admin', 'customers', filters] as const,
   cryptoDeposits: (filters: CryptoDepositFilterParams) =>
     ['admin', 'crypto-deposits', filters] as const,
+  depositMethods: ['admin', 'deposit-methods'] as const,
   walletTransactions: (filters: WalletTxFilterParams) =>
     ['admin', 'wallet-transactions', filters] as const,
   supportTickets: (filters: TicketFilterParams) => ['admin', 'support-tickets', filters] as const,
@@ -429,6 +431,29 @@ export function useCryptoDepositsQuery(filters: CryptoDepositFilterParams) {
   return useQuery({
     queryKey: adminQueryKeys.cryptoDeposits(filters),
     queryFn: () => getAdminRepository().listCryptoDeposits(filters),
+  });
+}
+
+export function useDepositMethodsQuery() {
+  return useQuery({
+    queryKey: adminQueryKeys.depositMethods,
+    queryFn: () => getAdminRepository().listDepositPaymentMethods(),
+  });
+}
+
+export function useUpdateDepositMethodMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      methodId,
+      input,
+    }: {
+      methodId: string;
+      input: DepositPaymentMethodUpdateValues;
+    }) => getAdminRepository().updateDepositPaymentMethod(methodId, input),
+    onSuccess: (res) => {
+      if (res.ok) qc.invalidateQueries({ queryKey: adminQueryKeys.depositMethods });
+    },
   });
 }
 

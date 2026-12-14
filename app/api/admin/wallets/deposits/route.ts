@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   let query = service
     .from('crypto_deposit_requests')
     .select(
-      'id, crypto_asset, network, tx_hash, destination_address, expected_usd_cents, approved_usd_cents, status, submitted_at, owner_review_note, profiles!crypto_deposit_requests_user_id_fkey(email)'
+      'id, crypto_asset, network, tx_hash, normalized_tx_id, destination_address, expected_usd_cents, approved_usd_cents, expected_usdt_amount, quoted_usd_cents, quoted_usdt_amount, rate_usdt_usd_snapshot, rate_source_snapshot, rate_snapshot_at, quote_created_at, quote_expires_at, payment_address_snapshot, payment_instructions_snapshot, payment_method_snapshot, public_deposit_reference, proof_storage_path, status, submitted_at, reviewed_at, owner_review_note, profiles!crypto_deposit_requests_user_id_fkey(email)'
     )
     .order('submitted_at', { ascending: false })
     .limit(200);
@@ -76,8 +76,47 @@ export async function GET(req: NextRequest) {
       status: row.status as 'pending_review' | 'approved' | 'rejected' | 'flagged',
       submittedAt: row.submitted_at as string,
       ownerReviewNote: (row.owner_review_note as string | null) ?? null,
+      publicDepositReference: (row.public_deposit_reference as string | null) ?? null,
+      expectedUsdtAmount:
+        row.expected_usdt_amount === null || row.expected_usdt_amount === undefined
+          ? null
+          : Number(row.expected_usdt_amount),
+      quotedUsdCents:
+        row.quoted_usd_cents === null || row.quoted_usd_cents === undefined
+          ? null
+          : Number(row.quoted_usd_cents),
+      quotedUsdtAmount:
+        row.quoted_usdt_amount === null || row.quoted_usdt_amount === undefined
+          ? null
+          : Number(row.quoted_usdt_amount),
+      rateUsdtUsd:
+        row.rate_usdt_usd_snapshot === null || row.rate_usdt_usd_snapshot === undefined
+          ? null
+          : Number(row.rate_usdt_usd_snapshot),
+      rateSource: (row.rate_source_snapshot as string | null) ?? null,
+      quoteCreatedAt: (row.quote_created_at as string | null) ?? null,
+      quoteExpiresAt: (row.quote_expires_at as string | null) ?? null,
+      paymentAddressSnapshot: (row.payment_address_snapshot as string | null) ?? null,
+      paymentInstructionsSnapshot:
+        (row.payment_instructions_snapshot as string | null) ?? null,
+      paymentMethodSnapshot:
+        (row.payment_method_snapshot as Record<string, unknown> | null) ?? null,
+      normalizedTxId: (row.normalized_tx_id as string | null) ?? null,
+      proofStoragePath: (row.proof_storage_path as string | null) ?? null,
+      reviewedAt: (row.reviewed_at as string | null) ?? null,
+      duplicateTxid: false,
     };
   });
+
+  const txCounts = new Map<string, number>();
+  for (const item of items) {
+    const key = item.normalizedTxId ?? item.txHash;
+    txCounts.set(key, (txCounts.get(key) ?? 0) + 1);
+  }
+  items = items.map((item) => ({
+    ...item,
+    duplicateTxid: (txCounts.get(item.normalizedTxId ?? item.txHash) ?? 0) > 1,
+  }));
 
   if (search) {
     items = items.filter(

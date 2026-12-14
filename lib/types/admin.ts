@@ -191,6 +191,21 @@ export interface CryptoDepositRequest {
   status: CryptoDepositStatus;
   submittedAt: string;
   ownerReviewNote: string | null;
+  publicDepositReference?: string | null;
+  expectedUsdtAmount?: number | null;
+  quotedUsdCents?: number | null;
+  quotedUsdtAmount?: number | null;
+  rateUsdtUsd?: number | null;
+  rateSource?: string | null;
+  quoteCreatedAt?: string | null;
+  quoteExpiresAt?: string | null;
+  paymentAddressSnapshot?: string | null;
+  paymentInstructionsSnapshot?: string | null;
+  paymentMethodSnapshot?: Record<string, unknown> | null;
+  normalizedTxId?: string | null;
+  proofStoragePath?: string | null;
+  reviewedAt?: string | null;
+  duplicateTxid?: boolean;
 }
 
 export interface CryptoDepositSummaryMetrics {
@@ -394,6 +409,24 @@ export interface FulfillmentOutboxSummary {
   counts: Record<FulfillmentJobStatus, number>;
   items: FulfillmentJobSummary[];
   fetchedAt?: string;
+}
+
+export interface DepositPaymentMethod {
+  id: string;
+  asset: 'USDT';
+  network: 'TRC20' | 'BEP20';
+  networkDisplayName: string;
+  walletAddress: string | null;
+  qrPayload: string | null;
+  memo: string | null;
+  instructions: string;
+  minUsdCents: number;
+  maxUsdCents: number;
+  proofRequired: boolean;
+  isEnabled: boolean;
+  sortOrder: number;
+  updatedAt: string;
+  qrDataUrl: string | null;
 }
 
 export interface OrderRefundOption {

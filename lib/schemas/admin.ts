@@ -313,6 +313,30 @@ export const inventorySyncSourceFormSchema = z
 
 export type InventorySyncSourceFormValues = z.infer<typeof inventorySyncSourceFormSchema>;
 
+export const depositPaymentMethodUpdateSchema = z
+  .object({
+    walletAddress: z.string().trim().max(200).optional(),
+    qrPayload: z.string().trim().max(500).optional(),
+    memo: z.string().trim().max(120).optional(),
+    instructions: z.string().trim().min(10, 'Provide payment instructions.').max(1000).optional(),
+    minUsdCents: z.number().int().min(20, 'Minimum deposit is $0.20.').optional(),
+    maxUsdCents: z.number().int().min(20).optional(),
+    proofRequired: z.boolean().optional(),
+    isEnabled: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(100).optional(),
+  })
+  .refine(
+    (value) =>
+      value.minUsdCents === undefined ||
+      value.maxUsdCents === undefined ||
+      value.maxUsdCents > value.minUsdCents,
+    { message: 'Maximum must be greater than the minimum.', path: ['maxUsdCents'] }
+  );
+
+export type DepositPaymentMethodUpdateValues = z.infer<
+  typeof depositPaymentMethodUpdateSchema
+>;
+
 export const supportTicketUpdateSchema = z
   .object({
     status: z
