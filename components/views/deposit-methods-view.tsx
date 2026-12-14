@@ -1,7 +1,16 @@
 'use client';
 
 import * as React from 'react';
-import { AlertTriangle, QrCode, Save } from 'lucide-react';
+import {
+  AlertTriangle,
+  Percent,
+  Plus,
+  QrCode,
+  Save,
+  Settings2,
+  ShieldCheck,
+  Wallet,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,10 +28,78 @@ import { FieldError, PageHeader } from '@/components/admin/shared';
 import { formatUsdCents } from '@/lib/format/currency';
 import { validateDepositAddress } from '@/lib/format/deposit-address';
 import {
+  useCreateDepositMethodMutation,
   useDepositMethodsQuery,
+  useDepositSettingsQuery,
   useUpdateDepositMethodMutation,
+  useUpdateDepositSettingsMutation,
 } from '@/lib/queries/admin-queries';
-import type { DepositPaymentMethod } from '@/lib/types/admin';
+import type {
+  DepositFeeType,
+  DepositMethodType,
+  DepositPaymentMethod,
+} from '@/lib/types/admin';
+
+function toCents(value: string): number {
+  return Math.round(Number(value) * 100);
+}
+
+function toDollars(cents: number | null | undefined): string {
+  return ((cents ?? 0) / 100).toFixed(2);
+}
+
+function methodTitle(method: DepositPaymentMethod): string {
+  return method.methodType === 'binance_pay'
+    ? 'Binance Pay'
+    : `${method.asset} · ${method.networkDisplayName}`;
+}
+
+function feeSummary(method: DepositPaymentMethod): string {
+  if (method.feeType === 'fixed') return `${formatUsdCents(method.feeFixedUsdCents)} fixed`;
+  if (method.feeType === 'percent') {
+    const min = method.feeMinUsdCents > 0 ? ` · min ${formatUsdCents(method.feeMinUsdCents)}` : '';
+    const max =
+      method.feeMaxUsdCents !== null ? ` · max ${formatUsdCents(method.feeMaxUsdCents)}` : '';
+    return `${method.feePercent}%${min}${max}`;
+  }
+  return 'No fee';
+}
+
+function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+  ariaLabel: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className="flex flex-wrap gap-1 rounded-lg border border-border bg-muted/40 p-1"
+    >
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          onClick={() => onChange(option.value)}
+          aria-pressed={value === option.value}
+          className={`flex-1 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+            value === option.value
+              ? 'bg-card text-foreground shadow-sm'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function MethodCard({
   method,
@@ -31,19 +108,26 @@ function MethodCard({
   method: DepositPaymentMethod;
   onEdit: () => void;
 }) {
+  const destination =
+    method.methodType === 'binance_pay'
+      ? method.payIdentifier || method.payEmail || 'Not configured'
+      : method.walletAddress || 'Not configured';
+
   return (
     <div className="space-y-4 rounded-xl border border-border bg-card p-5">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h2 className="font-display text-base font-semibold text-foreground">
-            USDT · {method.networkDisplayName}
+            {methodTitle(method)}
           </h2>
           <p className="font-mono text-[11px] text-muted-foreground">
-            {method.asset} / {method.network}
+            {method.methodType === 'binance_pay'
+              ? 'BINANCE PAY · no network'
+              : `${method.asset} / ${method.network}`}
           </p>
         </div>
         <span
-          className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+          className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
             method.isEnabled
               ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
               : 'border-border bg-muted text-muted-foreground'
@@ -56,38 +140,59 @@ function MethodCard({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
         <div className="flex h-[120px] w-[120px] shrink-0 items-center justify-center rounded-xl border border-border bg-white p-1">
           {method.qrDataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={method.qrDataUrl}
-              alt={`${method.network} deposit address QR`}
+              alt={`${methodTitle(method)} payment QR`}
               className="h-full w-full object-contain"
             />
           ) : (
             <div className="flex flex-col items-center gap-1 text-muted-foreground">
               <QrCode className="h-7 w-7" />
-              <span className="px-2 text-center text-[10px]">QR after a real address is saved</span>
+              <span className="px-2 text-center text-[10px]">
+                Add an address or QR payload
+              </span>
             </div>
           )}
         </div>
 
         <div className="min-w-0 flex-1 space-y-2 text-xs">
           <div>
-            <p className="text-muted-foreground">Wallet address</p>
-            <p className="break-all font-mono text-foreground">
-              {method.walletAddress || 'Not configured'}
+            <p className="text-muted-foreground">
+              {method.methodType === 'binance_pay' ? 'Binance ID / email' : 'Wallet address'}
             </p>
+            <p className="break-all font-mono text-foreground">{destination}</p>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <p className="text-muted-foreground">Minimum</p>
-              <p className="tabular-nums text-foreground">{formatUsdCents(method.minUsdCents)}</p>
+              <p className="tabular-nums text-foreground">
+                {formatUsdCents(method.minUsdCents)}
+              </p>
             </div>
             <div>
               <p className="text-muted-foreground">Maximum</p>
-              <p className="tabular-nums text-foreground">{formatUsdCents(method.maxUsdCents)}</p>
+              <p className="tabular-nums text-foreground">
+                {formatUsdCents(method.maxUsdCents)}
+              </p>
+            </div>
+            <div>
+              <p className="text-muted-foreground">Processing</p>
+              <p className="text-foreground">
+                {method.avgProcessingMinutes
+                  ? `~${method.avgProcessingMinutes} min`
+                  : 'Not set'}
+              </p>
+            </div>
+            <div>
+              <p className="text-muted-foreground">Fee</p>
+              <p className="text-foreground">{feeSummary(method)}</p>
             </div>
             <div>
               <p className="text-muted-foreground">Proof</p>
-              <p className="text-foreground">{method.proofRequired ? 'Required' : 'Optional'}</p>
+              <p className="text-foreground">
+                {method.proofRequired ? 'Required' : 'Optional'}
+              </p>
             </div>
             <div>
               <p className="text-muted-foreground">Display order</p>
@@ -106,32 +211,66 @@ function MethodCard({
   );
 }
 
+const DEFAULT_INSTRUCTIONS =
+  'Send the exact amount using the payment details shown. Include your deposit reference in the payment note when possible.';
+
 function MethodEditor({
   method,
   onClose,
 }: {
-  method: DepositPaymentMethod;
+  method: DepositPaymentMethod | null;
   onClose: () => void;
 }) {
+  const isCreate = method === null;
+  const createMutation = useCreateDepositMethodMutation();
   const updateMutation = useUpdateDepositMethodMutation();
+  const pending = createMutation.isPending || updateMutation.isPending;
 
-  const [walletAddress, setWalletAddress] = React.useState(method.walletAddress ?? '');
-  const [qrPayload, setQrPayload] = React.useState(method.qrPayload ?? '');
-  const [memo, setMemo] = React.useState(method.memo ?? '');
-  const [instructions, setInstructions] = React.useState(method.instructions);
-  const [minUsd, setMinUsd] = React.useState((method.minUsdCents / 100).toFixed(2));
-  const [maxUsd, setMaxUsd] = React.useState((method.maxUsdCents / 100).toFixed(2));
-  const [proofRequired, setProofRequired] = React.useState(method.proofRequired);
-  const [isEnabled, setIsEnabled] = React.useState(method.isEnabled);
-  const [sortOrder, setSortOrder] = React.useState(String(method.sortOrder));
-  const [confirmAddress, setConfirmAddress] = React.useState(false);
+  const [methodType, setMethodType] = React.useState<DepositMethodType>(
+    method?.methodType ?? 'crypto'
+  );
+  const [asset, setAsset] = React.useState(method?.asset ?? 'USDT');
+  const [network, setNetwork] = React.useState(method?.network ?? 'TRC20');
+  const [networkDisplayName, setNetworkDisplayName] = React.useState(
+    method?.networkDisplayName ?? ''
+  );
+  const [walletAddress, setWalletAddress] = React.useState(method?.walletAddress ?? '');
+  const [payIdentifier, setPayIdentifier] = React.useState(method?.payIdentifier ?? '');
+  const [payEmail, setPayEmail] = React.useState(method?.payEmail ?? '');
+  const [qrPayload, setQrPayload] = React.useState(method?.qrPayload ?? '');
+  const [memo, setMemo] = React.useState(method?.memo ?? '');
+  const [instructions, setInstructions] = React.useState(
+    method?.instructions || DEFAULT_INSTRUCTIONS
+  );
+  const [minUsd, setMinUsd] = React.useState(toDollars(method?.minUsdCents ?? 100));
+  const [maxUsd, setMaxUsd] = React.useState(toDollars(method?.maxUsdCents ?? 100000));
+  const [processing, setProcessing] = React.useState(
+    method?.avgProcessingMinutes ? String(method.avgProcessingMinutes) : ''
+  );
+  const [feeType, setFeeType] = React.useState<DepositFeeType>(method?.feeType ?? 'none');
+  const [feeFixed, setFeeFixed] = React.useState(toDollars(method?.feeFixedUsdCents ?? 0));
+  const [feePercent, setFeePercent] = React.useState(String(method?.feePercent ?? 0));
+  const [feeMin, setFeeMin] = React.useState(toDollars(method?.feeMinUsdCents ?? 0));
+  const [feeMax, setFeeMax] = React.useState(
+    method?.feeMaxUsdCents === null || method?.feeMaxUsdCents === undefined
+      ? ''
+      : toDollars(method.feeMaxUsdCents)
+  );
+  const [proofRequired, setProofRequired] = React.useState(method?.proofRequired ?? false);
+  const [isEnabled, setIsEnabled] = React.useState(method?.isEnabled ?? false);
+  const [sortOrder, setSortOrder] = React.useState(String(method?.sortOrder ?? 0));
+  const [confirmTarget, setConfirmTarget] = React.useState(false);
 
-  const addressError = validateDepositAddress(method.network, walletAddress);
-  const canEnable = !addressError && confirmAddress;
+  const isBinance = methodType === 'binance_pay';
+  const addressError =
+    !isBinance && walletAddress ? validateDepositAddress(network, walletAddress) : null;
 
   const handleSave = async () => {
-    const minCents = Math.round(Number(minUsd) * 100);
-    const maxCents = Math.round(Number(maxUsd) * 100);
+    const minCents = toCents(minUsd);
+    const maxCents = toCents(maxUsd);
+    const fixedCents = toCents(feeFixed);
+    const feeMinCents = toCents(feeMin);
+    const feeMaxCents = feeMax.trim() === '' ? null : toCents(feeMax);
 
     if (!Number.isFinite(minCents) || minCents < 20) {
       toast.error('Minimum deposit must be at least $0.20.');
@@ -141,28 +280,57 @@ function MethodEditor({
       toast.error('Maximum must be greater than the minimum.');
       return;
     }
-    if (isEnabled && !canEnable) {
-      toast.error('Confirm the real wallet address before enabling this method.');
+    if (isEnabled && !confirmTarget) {
+      toast.error(
+        isBinance
+          ? 'Confirm the Binance ID/email before enabling this method.'
+          : 'Confirm the real wallet address before enabling this method.'
+      );
+      return;
+    }
+    if (isEnabled && !isBinance && !walletAddress.trim()) {
+      toast.error('Enter the real wallet address before enabling this method.');
+      return;
+    }
+    if (isEnabled && !isBinance && addressError) {
+      toast.error(addressError);
+      return;
+    }
+    if (isEnabled && isBinance && !payIdentifier.trim() && !payEmail.trim()) {
+      toast.error('Add a Binance ID or email before enabling this method.');
       return;
     }
 
-    const result = await updateMutation.mutateAsync({
-      methodId: method.id,
-      input: {
-        walletAddress,
-        qrPayload,
-        memo,
-        instructions,
-        minUsdCents: minCents,
-        maxUsdCents: maxCents,
-        proofRequired,
-        isEnabled,
-        sortOrder: Number(sortOrder) || 0,
-      },
-    });
+    const input = {
+      methodType,
+      asset: asset.trim().toUpperCase(),
+      network: isBinance ? 'BINANCE_PAY' : network.trim().toUpperCase(),
+      networkDisplayName: isBinance ? 'Binance Pay' : networkDisplayName.trim(),
+      walletAddress: isBinance ? '' : walletAddress.trim(),
+      payIdentifier: isBinance ? payIdentifier.trim() : '',
+      payEmail: isBinance ? payEmail.trim() : '',
+      qrPayload: qrPayload.trim(),
+      memo: memo.trim(),
+      instructions: instructions.trim(),
+      minUsdCents: minCents,
+      maxUsdCents: maxCents,
+      avgProcessingMinutes: processing.trim() === '' ? null : Number(processing),
+      feeType,
+      feeFixedUsdCents: feeType === 'fixed' ? fixedCents : 0,
+      feePercent: feeType === 'percent' ? Number(feePercent) : 0,
+      feeMinUsdCents: feeType === 'percent' ? feeMinCents : 0,
+      feeMaxUsdCents: feeType === 'percent' ? feeMaxCents : null,
+      proofRequired,
+      isEnabled,
+      sortOrder: Number(sortOrder) || 0,
+    };
+
+    const result = isCreate
+      ? await createMutation.mutateAsync(input)
+      : await updateMutation.mutateAsync({ methodId: method.id, input });
 
     if (result.ok) {
-      toast.success(`${method.network} method saved`);
+      toast.success(isCreate ? 'Payment method created' : 'Payment method saved');
       onClose();
     } else {
       toast.error('Method was not saved', { description: result.message });
@@ -172,16 +340,88 @@ function MethodEditor({
   return (
     <div className="mt-4 space-y-5">
       <div className="space-y-1.5">
-        <Label htmlFor="method-address">Real wallet address ({method.network})</Label>
-        <Input
-          id="method-address"
-          className="font-mono text-xs"
-          value={walletAddress}
-          onChange={(event) => setWalletAddress(event.target.value.trim())}
-          placeholder={method.network === 'TRC20' ? 'T...' : '0x...'}
+        <Label>Method type</Label>
+        <Segmented
+          ariaLabel="Method type"
+          value={methodType}
+          onChange={setMethodType}
+          options={[
+            { value: 'crypto', label: 'Crypto transfer' },
+            { value: 'binance_pay', label: 'Binance Pay' },
+          ]}
         />
-        <FieldError message={walletAddress ? (addressError ?? undefined) : undefined} />
       </div>
+
+      {isBinance ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="method-binance-id">Binance ID / Pay ID</Label>
+            <Input
+              id="method-binance-id"
+              className="font-mono text-xs"
+              value={payIdentifier}
+              onChange={(event) => setPayIdentifier(event.target.value.trim())}
+              placeholder="e.g. 123456789"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="method-binance-email">Binance email (optional)</Label>
+            <Input
+              id="method-binance-email"
+              type="email"
+              value={payEmail}
+              onChange={(event) => setPayEmail(event.target.value.trim())}
+              placeholder="owner@example.com"
+            />
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="method-asset">Token symbol</Label>
+              <Input
+                id="method-asset"
+                className="font-mono text-xs uppercase"
+                value={asset}
+                onChange={(event) => setAsset(event.target.value.toUpperCase())}
+                placeholder="USDT"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="method-network">Network code</Label>
+              <Input
+                id="method-network"
+                className="font-mono text-xs uppercase"
+                value={network}
+                onChange={(event) => setNetwork(event.target.value.toUpperCase())}
+                placeholder="TRC20"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="method-network-name">Display name</Label>
+              <Input
+                id="method-network-name"
+                value={networkDisplayName}
+                onChange={(event) => setNetworkDisplayName(event.target.value)}
+                placeholder="Tron (TRC20)"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="method-address">Real wallet address</Label>
+            <Input
+              id="method-address"
+              className="font-mono text-xs"
+              value={walletAddress}
+              onChange={(event) => setWalletAddress(event.target.value.trim())}
+              placeholder={network === 'TRC20' ? 'T...' : '0x...'}
+            />
+            <FieldError message={addressError ?? undefined} />
+          </div>
+        </>
+      )}
 
       <div className="space-y-1.5">
         <Label htmlFor="method-qr">QR payload (optional)</Label>
@@ -190,11 +430,15 @@ function MethodEditor({
           className="font-mono text-xs"
           value={qrPayload}
           onChange={(event) => setQrPayload(event.target.value)}
-          placeholder="Defaults to the wallet address"
+          placeholder={
+            isBinance
+              ? 'Paste the Binance Pay QR payload if you have one'
+              : 'Defaults to the wallet address'
+          }
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="method-min">Minimum USD</Label>
           <Input
@@ -215,6 +459,90 @@ function MethodEditor({
             onChange={(event) => setMaxUsd(event.target.value)}
           />
         </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="method-processing">Avg. processing (minutes)</Label>
+          <Input
+            id="method-processing"
+            type="number"
+            min={1}
+            max={10080}
+            className="tabular-nums"
+            value={processing}
+            onChange={(event) => setProcessing(event.target.value)}
+            placeholder="e.g. 5"
+          />
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-xl border border-border p-4">
+        <div className="flex items-center gap-2">
+          <Percent className="h-4 w-4 text-muted-foreground" />
+          <span className="text-sm font-medium text-foreground">Deposit fee</span>
+        </div>
+        <Segmented
+          ariaLabel="Fee type"
+          value={feeType}
+          onChange={setFeeType}
+          options={[
+            { value: 'none', label: 'No fee' },
+            { value: 'fixed', label: 'Fixed' },
+            { value: 'percent', label: 'Percentage' },
+          ]}
+        />
+        {feeType === 'fixed' && (
+          <div className="space-y-1.5">
+            <Label htmlFor="method-fee-fixed">Fixed fee (USD)</Label>
+            <Input
+              id="method-fee-fixed"
+              inputMode="decimal"
+              className="tabular-nums"
+              value={feeFixed}
+              onChange={(event) => setFeeFixed(event.target.value)}
+            />
+          </div>
+        )}
+        {feeType === 'percent' && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="method-fee-percent">Fee (%)</Label>
+              <Input
+                id="method-fee-percent"
+                inputMode="decimal"
+                className="tabular-nums"
+                value={feePercent}
+                onChange={(event) => setFeePercent(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="method-fee-min">Minimum fee (USD)</Label>
+              <Input
+                id="method-fee-min"
+                inputMode="decimal"
+                className="tabular-nums"
+                value={feeMin}
+                onChange={(event) => setFeeMin(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="method-fee-max">Maximum fee (USD)</Label>
+              <Input
+                id="method-fee-max"
+                inputMode="decimal"
+                className="tabular-nums"
+                value={feeMax}
+                onChange={(event) => setFeeMax(event.target.value)}
+                placeholder="No cap"
+              />
+            </div>
+          </div>
+        )}
+        <p className="text-[11px] text-muted-foreground">
+          Fees are added on top of the deposit amount at quote time. With no fee configured the
+          Buyer UI shows no fee text.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="method-memo">Memo / tag (optional)</Label>
           <Input
@@ -251,7 +579,7 @@ function MethodEditor({
         <div>
           <div className="text-sm font-medium text-foreground">Proof required</div>
           <div className="text-xs text-muted-foreground">
-            Buyer must upload a screenshot/receipt in addition to the TXID.
+            Buyer must upload a screenshot/receipt in addition to the transaction reference.
           </div>
         </div>
         <Switch
@@ -273,7 +601,6 @@ function MethodEditor({
             aria-label="Method enabled"
             checked={isEnabled}
             onCheckedChange={setIsEnabled}
-            disabled={!isEnabled && !canEnable}
           />
         </div>
 
@@ -281,16 +608,18 @@ function MethodEditor({
           <input
             type="checkbox"
             className="mt-0.5"
-            checked={confirmAddress}
-            onChange={(event) => setConfirmAddress(event.target.checked)}
+            checked={confirmTarget}
+            onChange={(event) => setConfirmTarget(event.target.checked)}
           />
-          I confirm this is the real {method.network} wallet address controlled by Social Vault.
+          {isBinance
+            ? 'I confirm this Binance ID/email belongs to Social Vault.'
+            : `I confirm this is the real ${network || 'network'} wallet address controlled by Social Vault.`}
         </label>
 
         {isEnabled && (
           <p className="flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Enabling shows this address and QR to every Buyer. Verify it twice.
+            Enabling shows these payment details to every Buyer. Verify them twice.
           </p>
         )}
       </div>
@@ -299,73 +628,212 @@ function MethodEditor({
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button
-          type="button"
-          onClick={() => void handleSave()}
-          disabled={updateMutation.isPending}
-        >
+        <Button type="button" onClick={() => void handleSave()} disabled={pending}>
           <Save className="h-4 w-4" />
-          {updateMutation.isPending ? 'Saving…' : 'Save method'}
+          {pending ? 'Saving…' : isCreate ? 'Create method' : 'Save method'}
         </Button>
       </div>
     </div>
   );
 }
 
+function DepositSettingsCard() {
+  const { data: settings, isPending } = useDepositSettingsQuery();
+  const mutation = useUpdateDepositSettingsMutation();
+  const [draft, setDraft] = React.useState<{ rate: string; minutes: string } | null>(null);
+
+  const rate = draft?.rate ?? (settings ? String(settings.rateUsdtUsd) : '');
+  const minutes =
+    draft?.minutes ?? (settings ? String(Math.round(settings.quoteDurationSeconds / 60)) : '');
+
+  const handleSave = async () => {
+    const rateNumber = Number(rate);
+    const minutesNumber = Number(minutes);
+    if (!Number.isFinite(rateNumber) || rateNumber <= 0) {
+      toast.error('Enter a USDT rate greater than zero.');
+      return;
+    }
+    if (!Number.isFinite(minutesNumber) || minutesNumber < 1 || minutesNumber > 1440) {
+      toast.error('Quote duration must be between 1 and 1440 minutes.');
+      return;
+    }
+
+    const result = await mutation.mutateAsync({
+      rateUsdtUsd: rateNumber,
+      quoteDurationSeconds: Math.round(minutesNumber * 60),
+    });
+    if (result.ok) {
+      setDraft(null);
+      toast.success('Deposit settings saved');
+    } else {
+      toast.error('Settings were not saved', { description: result.message });
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-border bg-card p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 font-display text-base font-semibold text-foreground">
+            <Settings2 className="h-4 w-4 text-muted-foreground" />
+            Deposit configuration
+          </h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Applies to every payment method. The initial rate is 1 USDT = $1.00 (1:1).
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => void handleSave()}
+          disabled={mutation.isPending || isPending}
+        >
+          <Save className="h-3.5 w-3.5" />
+          {mutation.isPending ? 'Saving…' : 'Save settings'}
+        </Button>
+      </div>
+
+      {isPending ? (
+        <p className="mt-4 text-xs text-muted-foreground">Loading deposit settings…</p>
+      ) : (
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="deposit-rate">1 USDT = ? USD</Label>
+            <Input
+              id="deposit-rate"
+              inputMode="decimal"
+              className="tabular-nums"
+              value={rate}
+              onChange={(event) =>
+                setDraft({ rate: event.target.value, minutes })
+              }
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Conversion rate used for every new quote.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="deposit-quote-minutes">Quote duration (minutes)</Label>
+            <Input
+              id="deposit-quote-minutes"
+              type="number"
+              min={1}
+              max={1440}
+              className="tabular-nums"
+              value={minutes}
+              onChange={(event) =>
+                setDraft({ rate, minutes: event.target.value })
+              }
+            />
+            <p className="text-[11px] text-muted-foreground">
+              The Buyer countdown. Default is 10 minutes.
+            </p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function DepositMethodsView() {
   const { data: methods = [], isPending } = useDepositMethodsQuery();
   const [editing, setEditing] = React.useState<DepositPaymentMethod | null>(null);
+  const [creating, setCreating] = React.useState(false);
+
+  const sheetOpen = creating || Boolean(editing);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Deposit Methods"
-        description="Owner-only USDT TRC20 and BEP20 configuration. The fixed rate is 1 USDT = $1.00."
+        description="Tokens, networks, Binance Pay, fees, processing times, QR codes and quote settings."
       />
 
       <div className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
-        Both methods stay disabled until a real wallet address is saved and explicitly
-        confirmed. Buyers never see a disabled method. Editing or disabling a method does not
-        change existing deposit requests.
+        Each method represents one token/network pair, or Binance Pay. Add a method to make a new
+        token or network available to Buyers. Disabled methods are never shown. Editing a method
+        does not change existing deposit requests.
+      </div>
+
+      <DepositSettingsCard />
+
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-foreground">
+            <Wallet className="h-4 w-4 text-muted-foreground" />
+            Payment methods
+          </h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {methods.length} configured · crypto transfers and Binance Pay
+          </p>
+        </div>
+        <Button type="button" onClick={() => setCreating(true)}>
+          <Plus className="h-4 w-4" />
+          Add payment method
+        </Button>
       </div>
 
       {isPending ? (
         <div className="rounded-xl border border-border bg-card p-10 text-center text-sm text-muted-foreground">
           Loading deposit methods…
         </div>
+      ) : methods.length === 0 ? (
+        <div className="rounded-xl border border-border bg-card p-10 text-center">
+          <QrCode className="mx-auto h-8 w-8 text-muted-foreground" />
+          <p className="mt-2 text-sm font-medium text-foreground">No payment methods yet.</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Add USDT TRC20, Binance Pay or any other token/network.
+          </p>
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {methods.map((method) => (
-            <MethodCard
-              key={method.id}
-              method={method}
-              onEdit={() => setEditing(method)}
-            />
+            <MethodCard key={method.id} method={method} onEdit={() => setEditing(method)} />
           ))}
         </div>
       )}
 
+      <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>
+          Wallet crediting stays Owner-only: approval and rejection happen in{' '}
+          <span className="font-medium text-foreground">Wallets &amp; Crypto</span> and are
+          recorded in the wallet ledger.
+        </p>
+      </div>
+
       <Sheet
-        open={Boolean(editing)}
+        open={sheetOpen}
         onOpenChange={(open) => {
-          if (!open) setEditing(null);
+          if (!open) {
+            setEditing(null);
+            setCreating(false);
+          }
         }}
       >
-        <SheetContent side="right" className="sm:max-w-xl overflow-y-auto">
+        <SheetContent side="right" className="overflow-y-auto sm:max-w-xl">
           <SheetHeader>
             <SheetTitle>
-              Configure {editing ? `USDT ${editing.network}` : 'Deposit Method'}
+              {creating
+                ? 'Add payment method'
+                : editing
+                  ? `Configure ${methodTitle(editing)}`
+                  : 'Deposit method'}
             </SheetTitle>
             <SheetDescription>
-              Real addresses only. The QR is generated from the saved address or custom payload.
+              Real payment details only. The QR is generated from the saved address or a custom
+              payload.
             </SheetDescription>
           </SheetHeader>
 
-          {editing && (
+          {sheetOpen && (
             <MethodEditor
-              key={editing.id}
+              key={editing?.id ?? 'new'}
               method={editing}
-              onClose={() => setEditing(null)}
+              onClose={() => {
+                setEditing(null);
+                setCreating(false);
+              }}
             />
           )}
         </SheetContent>

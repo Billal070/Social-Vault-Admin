@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   let query = service
     .from('crypto_deposit_requests')
     .select(
-      'id, crypto_asset, network, tx_hash, normalized_tx_id, destination_address, expected_usd_cents, approved_usd_cents, expected_usdt_amount, quoted_usd_cents, quoted_usdt_amount, rate_usdt_usd_snapshot, rate_source_snapshot, rate_snapshot_at, quote_created_at, quote_expires_at, payment_address_snapshot, payment_instructions_snapshot, payment_method_snapshot, public_deposit_reference, proof_storage_path, status, submitted_at, reviewed_at, owner_review_note, profiles!crypto_deposit_requests_user_id_fkey(email)'
+      'id, crypto_asset, network, tx_hash, normalized_tx_id, destination_address, expected_usd_cents, approved_usd_cents, expected_usdt_amount, quoted_usd_cents, quoted_usdt_amount, fee_usd_cents, total_usd_cents, rate_usdt_usd_snapshot, rate_source_snapshot, rate_snapshot_at, quote_created_at, quote_expires_at, payment_address_snapshot, payment_instructions_snapshot, payment_method_snapshot, public_deposit_reference, proof_storage_path, status, submitted_at, reviewed_at, owner_review_note, profiles!crypto_deposit_requests_user_id_fkey(email)'
     )
     .order('submitted_at', { ascending: false })
     .limit(200);
@@ -89,6 +89,14 @@ export async function GET(req: NextRequest) {
         row.quoted_usdt_amount === null || row.quoted_usdt_amount === undefined
           ? null
           : Number(row.quoted_usdt_amount),
+      feeUsdCents:
+        row.fee_usd_cents === null || row.fee_usd_cents === undefined
+          ? null
+          : Number(row.fee_usd_cents),
+      totalUsdCents:
+        row.total_usd_cents === null || row.total_usd_cents === undefined
+          ? null
+          : Number(row.total_usd_cents),
       rateUsdtUsd:
         row.rate_usdt_usd_snapshot === null || row.rate_usdt_usd_snapshot === undefined
           ? null

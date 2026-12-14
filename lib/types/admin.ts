@@ -195,6 +195,8 @@ export interface CryptoDepositRequest {
   expectedUsdtAmount?: number | null;
   quotedUsdCents?: number | null;
   quotedUsdtAmount?: number | null;
+  feeUsdCents?: number | null;
+  totalUsdCents?: number | null;
   rateUsdtUsd?: number | null;
   rateSource?: string | null;
   quoteCreatedAt?: string | null;
@@ -411,22 +413,40 @@ export interface FulfillmentOutboxSummary {
   fetchedAt?: string;
 }
 
+export type DepositMethodType = 'crypto' | 'binance_pay';
+export type DepositFeeType = 'none' | 'fixed' | 'percent';
+
 export interface DepositPaymentMethod {
   id: string;
-  asset: 'USDT';
-  network: 'TRC20' | 'BEP20';
+  methodType: DepositMethodType;
+  asset: string;
+  network: string;
   networkDisplayName: string;
   walletAddress: string | null;
+  payIdentifier: string | null;
+  payEmail: string | null;
   qrPayload: string | null;
   memo: string | null;
   instructions: string;
   minUsdCents: number;
   maxUsdCents: number;
+  avgProcessingMinutes: number | null;
+  feeType: DepositFeeType;
+  feeFixedUsdCents: number;
+  feePercent: number;
+  feeMinUsdCents: number;
+  feeMaxUsdCents: number | null;
   proofRequired: boolean;
   isEnabled: boolean;
   sortOrder: number;
   updatedAt: string;
   qrDataUrl: string | null;
+}
+
+export interface DepositSettings {
+  rateUsdtUsd: number;
+  quoteDurationSeconds: number;
+  updatedAt: string | null;
 }
 
 export interface OrderRefundOption {

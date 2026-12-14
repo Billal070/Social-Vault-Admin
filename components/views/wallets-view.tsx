@@ -402,7 +402,9 @@ export function WalletsView() {
                 <p>
                   <span className="text-muted-foreground">Asset / Network:</span>{' '}
                   <span className="font-medium text-foreground">
-                    {reviewDeposit.cryptoAsset} ({reviewDeposit.network})
+                    {reviewDeposit.network === 'BINANCE_PAY'
+                      ? `Binance Pay (${reviewDeposit.cryptoAsset})`
+                      : `${reviewDeposit.cryptoAsset} (${reviewDeposit.network})`}
                   </span>
                 </p>
                 <p className="font-mono">
@@ -415,7 +417,7 @@ export function WalletsView() {
                   </span>
                 </p>
                 <p>
-                  <span className="text-muted-foreground">Requested:</span>{' '}
+                  <span className="text-muted-foreground">Credit requested:</span>{' '}
                   <span className="tabular-nums">
                     {formatUsdCents(reviewDeposit.expectedUsdCents)}
                     {reviewDeposit.expectedUsdtAmount != null
@@ -429,9 +431,29 @@ export function WalletsView() {
                     </span>
                   )}
                 </p>
+                {reviewDeposit.feeUsdCents != null && reviewDeposit.feeUsdCents > 0 && (
+                  <p>
+                    <span className="text-muted-foreground">Fee:</span>{' '}
+                    <span className="tabular-nums">
+                      {formatUsdCents(reviewDeposit.feeUsdCents)}
+                    </span>
+                  </p>
+                )}
+                {reviewDeposit.totalUsdCents != null && (
+                  <p>
+                    <span className="text-muted-foreground">Total payable:</span>{' '}
+                    <span className="font-medium tabular-nums text-foreground">
+                      {formatUsdCents(reviewDeposit.totalUsdCents)}
+                    </span>
+                  </p>
+                )}
                 {reviewDeposit.paymentAddressSnapshot && (
                   <p className="font-mono">
-                    <span className="text-muted-foreground">Address snapshot:</span>{' '}
+                    <span className="text-muted-foreground">
+                      {reviewDeposit.network === 'BINANCE_PAY'
+                        ? 'Binance ID snapshot:'
+                        : 'Address snapshot:'}
+                    </span>{' '}
                     {reviewDeposit.paymentAddressSnapshot}
                   </p>
                 )}

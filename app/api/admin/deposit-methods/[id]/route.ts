@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { depositPaymentMethodUpdateSchema } from '@/lib/schemas/admin';
-import { validateDepositAddress } from '@/lib/format/deposit-address';
 import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
-import { toDepositMethodDto, type DepositMethodRow } from '@/lib/server/deposit-methods';
+import {
+  toDepositMethodDto,
+  validateDepositMethodTarget,
+  type DepositMethodRow,
+} from '@/lib/server/deposit-methods';
 
 const uuidSchema = z.string().uuid();
 
@@ -51,39 +54,67 @@ export async function PATCH(
   }
 
   const current = existing as DepositMethodRow;
-  const nextAddress =
-    parsed.data.walletAddress !== undefined
-      ? parsed.data.walletAddress
-      : current.wallet_address;
-  const nextEnabled =
-    parsed.data.isEnabled !== undefined ? parsed.data.isEnabled : current.is_enabled;
+  const v = parsed.data;
 
-  if (nextEnabled) {
-    const addressError = validateDepositAddress(
-      current.network as 'TRC20' | 'BEP20',
-      nextAddress
+  const nextMethodType =
+    v.methodType ?? (current.method_type === 'binance_pay' ? 'binance_pay' : 'crypto');
+  const nextNetwork =
+    nextMethodType === 'binance_pay' ? 'BINANCE_PAY' : (v.network ?? current.network);
+  const nextWallet = v.walletAddress !== undefined ? v.walletAddress : current.wallet_address;
+  const nextPayId =
+    v.payIdentifier !== undefined ? v.payIdentifier : current.pay_identifier;
+  const nextPayEmail = v.payEmail !== undefined ? v.payEmail : current.pay_email;
+  const nextEnabled = v.isEnabled !== undefined ? v.isEnabled : current.is_enabled;
+  const nextMin = v.minUsdCents ?? Number(current.min_usd_cents);
+  const nextMax = v.maxUsdCents ?? Number(current.max_usd_cents);
+
+  if (nextMax <= nextMin) {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: 'Maximum must be greater than the minimum.' },
+      { status: 400, headers: NO_STORE_HEADERS }
     );
-    if (addressError) {
-      return NextResponse.json(
-        {
-          error: 'VALIDATION_ERROR',
-          message: `Cannot enable ${current.network}: ${addressError}`,
-        },
-        { status: 400, headers: NO_STORE_HEADERS }
-      );
-    }
   }
 
-  const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (parsed.data.walletAddress !== undefined) update.wallet_address = parsed.data.walletAddress || null;
-  if (parsed.data.qrPayload !== undefined) update.qr_payload = parsed.data.qrPayload || null;
-  if (parsed.data.memo !== undefined) update.memo = parsed.data.memo || null;
-  if (parsed.data.instructions !== undefined) update.instructions = parsed.data.instructions;
-  if (parsed.data.minUsdCents !== undefined) update.min_usd_cents = parsed.data.minUsdCents;
-  if (parsed.data.maxUsdCents !== undefined) update.max_usd_cents = parsed.data.maxUsdCents;
-  if (parsed.data.proofRequired !== undefined) update.proof_required = parsed.data.proofRequired;
-  if (parsed.data.isEnabled !== undefined) update.is_enabled = parsed.data.isEnabled;
-  if (parsed.data.sortOrder !== undefined) update.sort_order = parsed.data.sortOrder;
+  const targetError = validateDepositMethodTarget({
+    methodType: nextMethodType,
+    isEnabled: nextEnabled,
+    network: nextNetwork,
+    walletAddress: nextWallet,
+    payIdentifier: nextPayId,
+    payEmail: nextPayEmail,
+  });
+  if (targetError) {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: targetError },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const update: Record<string, unknown> = {};
+  if (v.methodType !== undefined) update.method_type = v.methodType;
+  if (v.asset !== undefined) update.asset = v.asset;
+  if (v.network !== undefined || v.methodType !== undefined) update.network = nextNetwork;
+  if (v.networkDisplayName !== undefined) update.network_display_name = v.networkDisplayName;
+  if (v.walletAddress !== undefined) update.wallet_address = v.walletAddress || null;
+  if (v.payIdentifier !== undefined) update.pay_identifier = v.payIdentifier || null;
+  if (v.payEmail !== undefined) update.pay_email = v.payEmail || null;
+  if (v.qrPayload !== undefined) update.qr_payload = v.qrPayload || null;
+  if (v.memo !== undefined) update.memo = v.memo || null;
+  if (v.instructions !== undefined) update.instructions = v.instructions;
+  if (v.minUsdCents !== undefined) update.min_usd_cents = v.minUsdCents;
+  if (v.maxUsdCents !== undefined) update.max_usd_cents = v.maxUsdCents;
+  if (v.avgProcessingMinutes !== undefined) {
+    update.avg_processing_minutes = v.avgProcessingMinutes;
+  }
+  if (v.feeType !== undefined) update.fee_type = v.feeType;
+  if (v.feeFixedUsdCents !== undefined) update.fee_fixed_usd_cents = v.feeFixedUsdCents;
+  if (v.feePercent !== undefined) update.fee_percent = v.feePercent;
+  if (v.feeMinUsdCents !== undefined) update.fee_min_usd_cents = v.feeMinUsdCents;
+  if (v.feeMaxUsdCents !== undefined) update.fee_max_usd_cents = v.feeMaxUsdCents;
+  if (v.proofRequired !== undefined) update.proof_required = v.proofRequired;
+  if (v.isEnabled !== undefined) update.is_enabled = v.isEnabled;
+  if (v.sortOrder !== undefined) update.sort_order = v.sortOrder;
+  update.updated_at = new Date().toISOString();
 
   const { data, error } = await service
     .from('deposit_payment_methods')
@@ -93,9 +124,15 @@ export async function PATCH(
     .single();
 
   if (error || !data) {
+    const duplicate = error?.code === '23505';
     return NextResponse.json(
-      { error: 'DB_ERROR', message: error?.message ?? 'Failed to update payment method.' },
-      { status: 400, headers: NO_STORE_HEADERS }
+      {
+        error: duplicate ? 'CONFLICT' : 'DB_ERROR',
+        message: duplicate
+          ? 'A payment method for this token and network already exists.'
+          : (error?.message ?? 'Failed to update payment method.'),
+      },
+      { status: duplicate ? 409 : 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -107,7 +144,8 @@ export async function PATCH(
     sensitivity: 'elevated',
     ipAddress: extractRequestIp(req),
     metadata: {
-      network: current.network,
+      methodType: nextMethodType,
+      network: nextNetwork,
       isEnabled: Boolean((data as DepositMethodRow).is_enabled),
       fields: Object.keys(update).filter((key) => key !== 'updated_at'),
     },

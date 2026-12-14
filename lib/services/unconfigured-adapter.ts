@@ -214,6 +214,18 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('deposit payment method update');
   },
 
+  async createDepositPaymentMethod() {
+    return notConnectedMutation('deposit payment method creation');
+  },
+
+  async getDepositSettings() {
+    return { rateUsdtUsd: 1, quoteDurationSeconds: 600, updatedAt: null };
+  },
+
+  async saveDepositSettings() {
+    return notConnectedMutation('deposit settings update');
+  },
+
   async listWalletTransactions() {
     return emptyPage();
   },

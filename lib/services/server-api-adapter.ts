@@ -18,6 +18,7 @@ import type {
   DashboardOverviewSummary,
   DeliverySheetTab,
   DepositPaymentMethod,
+  DepositSettings,
   FulfillmentOutboxSummary,
   DeliveryType,
   Dispute,
@@ -420,9 +421,39 @@ export const serverApiAdminRepository: AdminDataRepository = {
     return res.items ?? [];
   },
 
+  async createDepositPaymentMethod(input) {
+    return apiMutate<DepositPaymentMethod>(
+      '/api/admin/deposit-methods',
+      'POST',
+      input
+    );
+  },
+
   async updateDepositPaymentMethod(methodId, input) {
     return apiMutate<DepositPaymentMethod>(
       `/api/admin/deposit-methods/${encodeURIComponent(methodId)}`,
+      'PATCH',
+      input
+    );
+  },
+
+  async getDepositSettings() {
+    const res = await apiGet<{ settings: DepositSettings }>(
+      '/api/admin/deposit-settings',
+      {
+        settings: {
+          rateUsdtUsd: 1,
+          quoteDurationSeconds: 600,
+          updatedAt: null,
+        },
+      }
+    );
+    return res.settings;
+  },
+
+  async saveDepositSettings(input) {
+    return apiMutate<DepositSettings>(
+      '/api/admin/deposit-settings',
       'PATCH',
       input
     );

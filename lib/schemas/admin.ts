@@ -313,29 +313,81 @@ export const inventorySyncSourceFormSchema = z
 
 export type InventorySyncSourceFormValues = z.infer<typeof inventorySyncSourceFormSchema>;
 
-export const depositPaymentMethodUpdateSchema = z
-  .object({
-    walletAddress: z.string().trim().max(200).optional(),
-    qrPayload: z.string().trim().max(500).optional(),
-    memo: z.string().trim().max(120).optional(),
-    instructions: z.string().trim().min(10, 'Provide payment instructions.').max(1000).optional(),
-    minUsdCents: z.number().int().min(20, 'Minimum deposit is $0.20.').optional(),
-    maxUsdCents: z.number().int().min(20).optional(),
-    proofRequired: z.boolean().optional(),
-    isEnabled: z.boolean().optional(),
-    sortOrder: z.number().int().min(0).max(100).optional(),
-  })
-  .refine(
-    (value) =>
-      value.minUsdCents === undefined ||
-      value.maxUsdCents === undefined ||
-      value.maxUsdCents > value.minUsdCents,
-    { message: 'Maximum must be greater than the minimum.', path: ['maxUsdCents'] }
-  );
+export const depositMethodBaseSchema = z.object({
+  methodType: z.enum(['crypto', 'binance_pay']),
+  asset: z
+    .string()
+    .trim()
+    .min(2, 'Enter a token symbol.')
+    .max(12)
+    .regex(/^[A-Z0-9]+$/, 'Use uppercase letters and numbers only (e.g. USDT).'),
+  network: z
+    .string()
+    .trim()
+    .min(2, 'Enter a network code.')
+    .max(24)
+    .regex(/^[A-Z0-9_]+$/, 'Use uppercase letters, numbers and underscores (e.g. TRC20).'),
+  networkDisplayName: z
+    .string()
+    .trim()
+    .min(2, 'Enter a display name.')
+    .max(80),
+  walletAddress: z.string().trim().max(200).optional(),
+  payIdentifier: z.string().trim().max(120).optional(),
+  payEmail: z.union([z.string().trim().email('Enter a valid email address.'), z.literal('')]).optional(),
+  qrPayload: z.string().trim().max(500).optional(),
+  memo: z.string().trim().max(120).optional(),
+  instructions: z
+    .string()
+    .trim()
+    .min(10, 'Provide payment instructions.')
+    .max(1000),
+  minUsdCents: z.number().int().min(20, 'Minimum deposit is $0.20.'),
+  maxUsdCents: z.number().int().min(20),
+  avgProcessingMinutes: z.number().int().min(1).max(10080).nullable().optional(),
+  feeType: z.enum(['none', 'fixed', 'percent']),
+  feeFixedUsdCents: z.number().int().min(0).max(100000000),
+  feePercent: z.number().min(0).max(100),
+  feeMinUsdCents: z.number().int().min(0).max(100000000),
+  feeMaxUsdCents: z.number().int().min(0).max(100000000).nullable(),
+  proofRequired: z.boolean(),
+  isEnabled: z.boolean(),
+  sortOrder: z.number().int().min(0).max(100),
+});
 
+export const depositPaymentMethodCreateSchema = depositMethodBaseSchema.refine(
+  (value) => value.maxUsdCents > value.minUsdCents,
+  { message: 'Maximum must be greater than the minimum.', path: ['maxUsdCents'] }
+);
+
+export const depositPaymentMethodUpdateSchema = depositMethodBaseSchema.partial().refine(
+  (value) =>
+    value.minUsdCents === undefined ||
+    value.maxUsdCents === undefined ||
+    value.maxUsdCents > value.minUsdCents,
+  { message: 'Maximum must be greater than the minimum.', path: ['maxUsdCents'] }
+);
+
+export type DepositPaymentMethodCreateValues = z.infer<
+  typeof depositPaymentMethodCreateSchema
+>;
 export type DepositPaymentMethodUpdateValues = z.infer<
   typeof depositPaymentMethodUpdateSchema
 >;
+
+export const depositSettingsSchema = z.object({
+  rateUsdtUsd: z
+    .number({ message: 'Enter a valid rate.' })
+    .positive('Rate must be greater than zero.')
+    .max(1000),
+  quoteDurationSeconds: z
+    .number({ message: 'Enter a quote duration.' })
+    .int()
+    .min(60, 'Quote duration must be at least 1 minute.')
+    .max(86400, 'Quote duration cannot exceed 24 hours.'),
+});
+
+export type DepositSettingsValues = z.infer<typeof depositSettingsSchema>;
 
 export const supportTicketUpdateSchema = z
   .object({

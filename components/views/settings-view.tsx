@@ -293,6 +293,10 @@ export function SettingsView() {
                   {...form.register('acceptedCryptoAssets')}
                 />
                 <FieldError message={form.formState.errors.acceptedCryptoAssets?.message} />
+                <p className="text-[11px] text-muted-foreground">
+                  Payment methods, addresses, fees and processing times are now managed on the
+                  Deposit Methods page. This list is kept for legacy display only.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

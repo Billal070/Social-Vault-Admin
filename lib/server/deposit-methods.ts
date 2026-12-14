@@ -1,18 +1,27 @@
 import QRCode from 'qrcode';
 import type { DepositPaymentMethod } from '@/lib/types/admin';
-import { buildQrPayload } from '@/lib/format/deposit-address';
+import { buildQrPayload, validateDepositAddress } from '@/lib/format/deposit-address';
 
 export interface DepositMethodRow {
   id: string;
   asset: string;
   network: string;
   network_display_name: string;
+  method_type: string;
   wallet_address: string | null;
+  pay_identifier: string | null;
+  pay_email: string | null;
   qr_payload: string | null;
   memo: string | null;
   instructions: string;
   min_usd_cents: number | string;
   max_usd_cents: number | string;
+  avg_processing_minutes: number | null;
+  fee_type: string;
+  fee_fixed_usd_cents: number | string;
+  fee_percent: number | string;
+  fee_min_usd_cents: number | string;
+  fee_max_usd_cents: number | string | null;
   proof_required: boolean;
   is_enabled: boolean;
   sort_order: number;
@@ -22,9 +31,11 @@ export interface DepositMethodRow {
 export async function toDepositMethodDto(
   row: DepositMethodRow
 ): Promise<DepositPaymentMethod> {
+  const methodType = row.method_type === 'binance_pay' ? 'binance_pay' : 'crypto';
   const payload = buildQrPayload({
     qrPayload: row.qr_payload,
     walletAddress: row.wallet_address,
+    methodType,
   });
 
   // A genuine, scannable QR generated from the configured payload/address.
@@ -39,19 +50,58 @@ export async function toDepositMethodDto(
 
   return {
     id: row.id,
-    asset: 'USDT',
-    network: row.network as 'TRC20' | 'BEP20',
+    methodType,
+    asset: row.asset,
+    network: row.network,
     networkDisplayName: row.network_display_name,
     walletAddress: row.wallet_address,
+    payIdentifier: row.pay_identifier,
+    payEmail: row.pay_email,
     qrPayload: row.qr_payload,
     memo: row.memo,
     instructions: row.instructions,
     minUsdCents: Number(row.min_usd_cents),
     maxUsdCents: Number(row.max_usd_cents),
+    avgProcessingMinutes:
+      row.avg_processing_minutes === null || row.avg_processing_minutes === undefined
+        ? null
+        : Number(row.avg_processing_minutes),
+    feeType:
+      row.fee_type === 'fixed' || row.fee_type === 'percent' ? row.fee_type : 'none',
+    feeFixedUsdCents: Number(row.fee_fixed_usd_cents ?? 0),
+    feePercent: Number(row.fee_percent ?? 0),
+    feeMinUsdCents: Number(row.fee_min_usd_cents ?? 0),
+    feeMaxUsdCents:
+      row.fee_max_usd_cents === null || row.fee_max_usd_cents === undefined
+        ? null
+        : Number(row.fee_max_usd_cents),
     proofRequired: Boolean(row.proof_required),
     isEnabled: Boolean(row.is_enabled),
     sortOrder: Number(row.sort_order),
     updatedAt: row.updated_at,
     qrDataUrl,
   };
+}
+
+/**
+ * Ensures an enabled method has a real, usable destination. Disabled methods
+ * may stay incomplete so the Owner can draft them.
+ */
+export function validateDepositMethodTarget(input: {
+  methodType: 'crypto' | 'binance_pay';
+  isEnabled: boolean;
+  network?: string | null;
+  walletAddress?: string | null;
+  payIdentifier?: string | null;
+  payEmail?: string | null;
+}): string | null {
+  if (!input.isEnabled) return null;
+
+  if (input.methodType === 'binance_pay') {
+    const hasId = Boolean(input.payIdentifier?.trim());
+    const hasEmail = Boolean(input.payEmail?.trim());
+    return hasId || hasEmail ? null : 'Add a Binance ID or email before enabling this method.';
+  }
+
+  return validateDepositAddress(input.network ?? '', input.walletAddress);
 }

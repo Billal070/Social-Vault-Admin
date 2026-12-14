@@ -12,6 +12,7 @@ import type {
   CustomerStanding,
   DashboardOverviewSummary,
   DepositPaymentMethod,
+  DepositSettings,
   DeliverySheetTab,
   DeliveryType,
   Dispute,
@@ -39,7 +40,9 @@ import type {
   CategoryFormValues,
   CouponFormValues,
   DeliveryTypeFormValues,
+  DepositPaymentMethodCreateValues,
   DepositPaymentMethodUpdateValues,
+  DepositSettingsValues,
   InventorySyncSourceFormValues,
   InventorySyncSourceMappingValues,
   PlatformSettingsFormValues,
@@ -205,10 +208,17 @@ export interface AdminDataRepository {
     filters: CryptoDepositFilterParams
   ): Promise<CryptoDepositsResult>;
   listDepositPaymentMethods(): Promise<DepositPaymentMethod[]>;
+  createDepositPaymentMethod(
+    input: DepositPaymentMethodCreateValues
+  ): Promise<MutationOutcome<DepositPaymentMethod>>;
   updateDepositPaymentMethod(
     methodId: string,
     input: DepositPaymentMethodUpdateValues
   ): Promise<MutationOutcome<DepositPaymentMethod>>;
+  getDepositSettings(): Promise<DepositSettings>;
+  saveDepositSettings(
+    input: DepositSettingsValues
+  ): Promise<MutationOutcome<DepositSettings>>;
   reviewCryptoDeposit(input: CryptoDepositReviewInput): Promise<MutationOutcome<unknown>>;
   listWalletTransactions(
     filters: WalletTxFilterParams
