@@ -553,7 +553,7 @@ function MethodEditor({
             <div>
               <div className="text-xs font-medium text-foreground">Live Rate</div>
               <div className="text-[11px] text-muted-foreground">
-                Refreshed from Binance every 5 minutes.
+                Fetched from Binance when saved, then refreshed every 5 minutes.
               </div>
             </div>
             <Switch
@@ -597,7 +597,7 @@ function MethodEditor({
                 disabled={rateSource !== 'live'}
               />
               <p className="text-[11px] text-muted-foreground">
-                Required for live rate. USDT or USD quote pairs only.
+                Required for live rates. Use a pair quoted in USDT, e.g. TRXUSDT.
               </p>
             </div>
           )}

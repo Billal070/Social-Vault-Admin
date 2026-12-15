@@ -4,6 +4,14 @@ import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 import {
+  binancePairError,
+  effectiveUsdtUsdFromRpc,
+  fetchBinanceCoinRate,
+  normalizeBinanceSymbol,
+  recordCoinLiveRate,
+  type BinanceCoinRate,
+} from '@/lib/server/binance-rates';
+import {
   toDepositMethodDto,
   validateDepositMethodTarget,
   type DepositMethodRow,
@@ -58,13 +66,18 @@ export async function POST(req: NextRequest) {
   const network = v.methodType === 'binance_pay' ? 'BINANCE_PAY' : v.network;
   const rateSource = v.methodType === 'binance_pay' ? 'manual' : v.rateSource;
   const binanceSymbol =
-    v.methodType === 'binance_pay' ? null : v.binanceSymbol || null;
+    v.methodType === 'binance_pay'
+      ? null
+      : normalizeBinanceSymbol(v.binanceSymbol) || null;
 
-  if (v.methodType === 'crypto' && rateSource === 'live' && !binanceSymbol) {
-    return NextResponse.json(
-      { error: 'VALIDATION_ERROR', message: 'Enter a Binance trading pair for live rates.' },
-      { status: 400, headers: NO_STORE_HEADERS }
-    );
+  if (v.methodType === 'crypto' && rateSource === 'live') {
+    const pairError = binancePairError(binanceSymbol ?? '');
+    if (pairError) {
+      return NextResponse.json(
+        { error: 'VALIDATION_ERROR', message: pairError },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
   }
 
   const targetError = validateDepositMethodTarget({
@@ -83,6 +96,22 @@ export async function POST(req: NextRequest) {
   }
 
   const service = createSupabaseServiceClient();
+
+  let liveRate: BinanceCoinRate | null = null;
+  if (v.methodType === 'crypto' && rateSource === 'live') {
+    const { data: rateRows } = await service.rpc('get_effective_usdt_usd_rate');
+    liveRate = await fetchBinanceCoinRate(
+      binanceSymbol ?? '',
+      effectiveUsdtUsdFromRpc(rateRows)
+    );
+    if (!liveRate.ok && liveRate.invalidPair) {
+      return NextResponse.json(
+        { error: 'VALIDATION_ERROR', message: liveRate.error },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+  }
+
   const { data, error } = await service
     .from('deposit_payment_methods')
     .insert({
@@ -127,6 +156,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // A new Live Rate method should have a usable price straight away.
+  if (liveRate) {
+    await recordCoinLiveRate(service, data.id as string, liveRate);
+  }
+
+  let saved = data as DepositMethodRow;
+  if (liveRate) {
+    const { data: refreshed } = await service
+      .from('deposit_payment_methods')
+      .select('*')
+      .eq('id', data.id)
+      .single();
+    if (refreshed) saved = refreshed as DepositMethodRow;
+  }
+
   await writeAuditLog({
     actorUserId: auth.owner.userId,
     category: 'crypto_finance',
@@ -134,10 +178,18 @@ export async function POST(req: NextRequest) {
     targetEntity: `deposit_payment_method:${data.id}`,
     sensitivity: 'elevated',
     ipAddress: extractRequestIp(req),
-    metadata: { methodType: v.methodType, asset: v.asset, network, isEnabled: v.isEnabled },  });
+    metadata: {
+      methodType: v.methodType,
+      asset: v.asset,
+      network,
+      isEnabled: v.isEnabled,
+      liveRateSource: rateSource,
+      liveRateUpdated: Boolean(liveRate?.ok),
+    },
+  });
 
   return NextResponse.json(
-    { ok: true, data: await toDepositMethodDto(data as DepositMethodRow) },
+    { ok: true, data: await toDepositMethodDto(saved) },
     { status: 201, headers: NO_STORE_HEADERS }
   );
 }

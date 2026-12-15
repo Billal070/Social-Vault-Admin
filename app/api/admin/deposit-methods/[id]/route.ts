@@ -5,6 +5,14 @@ import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 import {
+  binancePairError,
+  effectiveUsdtUsdFromRpc,
+  fetchBinanceCoinRate,
+  normalizeBinanceSymbol,
+  recordCoinLiveRate,
+  type BinanceCoinRate,
+} from '@/lib/server/binance-rates';
+import {
   toDepositMethodDto,
   validateDepositMethodTarget,
   type DepositMethodRow,
@@ -76,8 +84,8 @@ export async function PATCH(
     nextMethodType === 'binance_pay'
       ? null
       : v.binanceSymbol !== undefined
-        ? v.binanceSymbol || null
-        : current.binance_symbol;
+        ? normalizeBinanceSymbol(v.binanceSymbol) || null
+        : normalizeBinanceSymbol(current.binance_symbol) || null;
 
   if (!(nextManualRate > 0)) {
     return NextResponse.json(
@@ -86,11 +94,27 @@ export async function PATCH(
     );
   }
 
-  if (nextMethodType === 'crypto' && nextRateSource === 'live' && !nextBinanceSymbol) {
-    return NextResponse.json(
-      { error: 'VALIDATION_ERROR', message: 'Enter a Binance trading pair for live rates.' },
-      { status: 400, headers: NO_STORE_HEADERS }
+  let liveRate: BinanceCoinRate | null = null;
+  if (nextMethodType === 'crypto' && nextRateSource === 'live') {
+    const pairError = binancePairError(nextBinanceSymbol ?? '');
+    if (pairError) {
+      return NextResponse.json(
+        { error: 'VALIDATION_ERROR', message: pairError },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const { data: rateRows } = await service.rpc('get_effective_usdt_usd_rate');
+    liveRate = await fetchBinanceCoinRate(
+      nextBinanceSymbol ?? '',
+      effectiveUsdtUsdFromRpc(rateRows)
     );
+    if (!liveRate.ok && liveRate.invalidPair) {
+      return NextResponse.json(
+        { error: 'VALIDATION_ERROR', message: liveRate.error },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
   }
 
   if (nextMax <= nextMin) {
@@ -168,6 +192,21 @@ export async function PATCH(
     );
   }
 
+  // Enabling Live Rate must take effect immediately, not at the next cron run.
+  if (liveRate) {
+    await recordCoinLiveRate(service, id, liveRate);
+  }
+
+  let saved = data as DepositMethodRow;
+  if (liveRate) {
+    const { data: refreshed } = await service
+      .from('deposit_payment_methods')
+      .select('*')
+      .eq('id', id)
+      .single();
+    if (refreshed) saved = refreshed as DepositMethodRow;
+  }
+
   await writeAuditLog({
     actorUserId: auth.owner.userId,
     category: 'crypto_finance',
@@ -178,13 +217,15 @@ export async function PATCH(
     metadata: {
       methodType: nextMethodType,
       network: nextNetwork,
-      isEnabled: Boolean((data as DepositMethodRow).is_enabled),
+      isEnabled: Boolean(saved.is_enabled),
+      liveRateSource: nextRateSource,
+      liveRateUpdated: Boolean(liveRate?.ok),
       fields: Object.keys(update).filter((key) => key !== 'updated_at'),
     },
   });
 
   return NextResponse.json(
-    { ok: true, data: await toDepositMethodDto(data as DepositMethodRow) },
+    { ok: true, data: await toDepositMethodDto(saved) },
     { headers: NO_STORE_HEADERS }
   );
 }

@@ -2,25 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
-
-const BINANCE_TICKER = 'https://data-api.binance.vision/api/v3/ticker/price';
-
-const NON_USD_STABLE_QUOTES = ['BUSD', 'TUSD', 'FDUSD', 'USDP', 'USDD'];
-
-/** Binance quotes are usually in USDT; convert to USD with the effective USDT rate. */
-function quoteToUsd(symbol: string, price: number, usdtUsd: number): number | null {
-  if (!Number.isFinite(price) || price <= 0) return null;
-  if (symbol.endsWith('USDT')) {
-    return Number.isFinite(usdtUsd) && usdtUsd > 0 ? price * usdtUsd : null;
-  }
-  if (
-    symbol.endsWith('USD') &&
-    !NON_USD_STABLE_QUOTES.some((quote) => symbol.endsWith(quote))
-  ) {
-    return price;
-  }
-  return null;
-}
+import {
+  effectiveUsdtUsdFromRpc,
+  fetchBinanceCoinRate,
+  normalizeBinanceSymbol,
+  recordCoinLiveRate,
+} from '@/lib/server/binance-rates';
 
 interface MethodRow {
   id: string;
@@ -47,11 +34,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { data: rateRows } = await service.rpc('get_effective_usdt_usd_rate');
-  const rateRow = (Array.isArray(rateRows) ? rateRows[0] : rateRows) as
-    | { effective_rate: number | string | null }
-    | null
-    | undefined;
-  const usdtUsd = Number(rateRow?.effective_rate ?? 1) || 1;
+  const usdtUsd = effectiveUsdtUsdFromRpc(rateRows);
 
   const results: {
     id: string;
@@ -62,48 +45,17 @@ export async function POST(req: NextRequest) {
   }[] = [];
 
   for (const method of (methods ?? []) as MethodRow[]) {
-    const symbol = String(method.binance_symbol ?? '').trim().toUpperCase();
-    try {
-      if (!symbol) throw new Error('No Binance pair configured.');
+    const symbol = normalizeBinanceSymbol(method.binance_symbol);
+    const fetched = await fetchBinanceCoinRate(symbol, usdtUsd);
+    await recordCoinLiveRate(service, method.id, fetched);
 
-      const response = await fetch(
-        `${BINANCE_TICKER}?symbol=${encodeURIComponent(symbol)}`,
-        {
-          cache: 'no-store',
-          signal: AbortSignal.timeout(5000),
-          headers: { Accept: 'application/json' },
-        }
-      );
-      if (!response.ok) throw new Error(`Binance returned HTTP ${response.status}.`);
-
-      const payload = (await response.json()) as { symbol?: string; price?: string };
-      if (payload.symbol !== symbol) {
-        throw new Error('Binance returned a different trading pair.');
-      }
-
-      const usd = quoteToUsd(symbol, Number(payload.price), usdtUsd);
-      if (usd === null) {
-        throw new Error('Unsupported pair. Use a pair quoted in USDT or USD.');
-      }
-
-      const { error: recordError } = await service.rpc('record_coin_live_rate', {
-        p_method_id: method.id,
-        p_rate: usd,
-        p_fetched_at: new Date().toISOString(),
-      });
-      if (recordError) throw new Error(recordError.message);
-
-      results.push({ id: method.id, symbol, ok: true, rateUsd: usd });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Live rate refresh failed.';
-      await service.rpc('record_coin_live_rate', {
-        p_method_id: method.id,
-        p_rate: null,
-        p_fetched_at: null,
-        p_error: message,
-      });
-      results.push({ id: method.id, symbol, ok: false, error: message });
-    }
+    results.push({
+      id: method.id,
+      symbol: fetched.symbol,
+      ok: fetched.ok,
+      rateUsd: fetched.rateUsd ?? undefined,
+      error: fetched.error ?? undefined,
+    });
   }
 
   await writeAuditLog({
