@@ -3,6 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 import {
   ChevronRight,
@@ -70,6 +71,24 @@ function SidebarNavContent({
 }) {
   const pathname = usePathname();
 
+  const { data: pendingCounts } = useQuery({
+    queryKey: ['admin', 'pending-counts'],
+    queryFn: async () => {
+      const response = await fetch('/api/admin/pending-counts', { cache: 'no-store' });
+      if (!response.ok) throw new Error('Pending counts unavailable');
+      return (await response.json()) as {
+        orders: number;
+        deposits: number;
+        support: number;
+      };
+    },
+    enabled: configured,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    staleTime: 15_000,
+    retry: 1,
+  });
+
   return (
     <div className="flex h-full flex-col overflow-y-auto py-3 pb-16">
       <nav aria-label="Primary Admin Navigation" className="space-y-5 px-2.5">
@@ -87,6 +106,9 @@ function SidebarNavContent({
                   item.href === '/'
                     ? pathname === '/'
                     : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                const badgeCount = item.badgeKey
+                  ? (pendingCounts?.[item.badgeKey] ?? 0)
+                  : 0;
 
                 const linkElement = (
                   <Link
@@ -103,6 +125,14 @@ function SidebarNavContent({
                   >
                     <Icon className="h-4 w-4 shrink-0" />
                     {!collapsed && <span className="truncate">{item.label}</span>}
+                    {!collapsed && badgeCount > 0 && (
+                      <span
+                        aria-label={`${badgeCount} pending`}
+                        className="ml-auto inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground tabular-nums"
+                      >
+                        {badgeCount > 99 ? '99+' : badgeCount}
+                      </span>
+                    )}
                   </Link>
                 );
 
@@ -111,7 +141,10 @@ function SidebarNavContent({
                     {collapsed ? (
                       <Tooltip>
                         <TooltipTrigger asChild>{linkElement}</TooltipTrigger>
-                        <TooltipContent side="right">{item.label}</TooltipContent>
+                        <TooltipContent side="right">
+                          {item.label}
+                          {badgeCount > 0 ? ` · ${badgeCount} pending` : ''}
+                        </TooltipContent>
                       </Tooltip>
                     ) : (
                       linkElement

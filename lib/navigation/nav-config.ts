@@ -21,6 +21,8 @@ export interface NavItemConfig {
   icon: LucideIcon;
   section: string;
   description: string;
+  /** Which actionable pending count (if any) is shown beside this item. */
+  badgeKey?: 'orders' | 'deposits' | 'support';
 }
 
 export interface NavSectionConfig {
@@ -76,6 +78,7 @@ export const ADMIN_NAV_SECTIONS: NavSectionConfig[] = [
         icon: ShoppingBag,
         section: 'Commerce & Resolution',
         description: 'Order fulfillment ledger and private delivery assignments',
+        badgeKey: 'orders',
       },
       {
         label: 'Disputes',
@@ -102,6 +105,7 @@ export const ADMIN_NAV_SECTIONS: NavSectionConfig[] = [
         icon: Coins,
         section: 'Customers & Finance',
         description: 'Manual cryptocurrency deposit verification and USD wallet ledger',
+        badgeKey: 'deposits',
       },
       {
         label: 'Deposit Methods',
@@ -121,6 +125,7 @@ export const ADMIN_NAV_SECTIONS: NavSectionConfig[] = [
         icon: LifeBuoy,
         section: 'Engagement',
         description: 'Buyer messaging inbox and contextual order triage',
+        badgeKey: 'support',
       },
       {
         label: 'Promotions',
