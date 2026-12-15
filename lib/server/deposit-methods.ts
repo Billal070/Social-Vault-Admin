@@ -17,6 +17,12 @@ export interface DepositMethodRow {
   min_usd_cents: number | string;
   max_usd_cents: number | string;
   avg_processing_minutes: number | null;
+  rate_source: string;
+  manual_rate_usd: number | string;
+  binance_symbol: string | null;
+  live_rate_usd: number | string | null;
+  live_rate_fetched_at: string | null;
+  live_rate_error: string | null;
   fee_type: string;
   fee_fixed_usd_cents: number | string;
   fee_percent: number | string;
@@ -66,6 +72,15 @@ export async function toDepositMethodDto(
       row.avg_processing_minutes === null || row.avg_processing_minutes === undefined
         ? null
         : Number(row.avg_processing_minutes),
+    rateSource: row.rate_source === 'live' ? 'live' : 'manual',
+    manualRateUsd: Number(row.manual_rate_usd ?? 1),
+    binanceSymbol: row.binance_symbol ?? null,
+    liveRateUsd:
+      row.live_rate_usd === null || row.live_rate_usd === undefined
+        ? null
+        : Number(row.live_rate_usd),
+    liveRateFetchedAt: row.live_rate_fetched_at ?? null,
+    liveRateError: row.live_rate_error ?? null,
     feeType:
       row.fee_type === 'fixed' || row.fee_type === 'percent' ? row.fee_type : 'none',
     feeFixedUsdCents: Number(row.fee_fixed_usd_cents ?? 0),

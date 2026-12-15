@@ -217,10 +217,10 @@ export const platformSettingsSchema = z.object({
     .min(3, 'List at least one supported cryptocurrency (e.g., USDT TRC20, BTC, ETH).'),
   minCryptoDepositUsd: z
     .number({ message: 'Enter a valid USD amount.' })
-    .min(1, 'Minimum deposit must be at least $1 USD.'),
+    .min(0.2, 'Minimum deposit must be at least $0.20.'),
   maxCryptoDepositUsd: z
     .number({ message: 'Enter a valid USD amount.' })
-    .min(10, 'Maximum deposit must be at least $10 USD.'),
+    .min(0.2, 'Maximum deposit must be at least $0.20.'),
   defaultCredentialDelimiter: z.enum([':', '|', ';']),
   defaultWarrantyHours: z
     .number({ message: 'Enter whole hours.' })
@@ -345,6 +345,17 @@ export const depositMethodBaseSchema = z.object({
   minUsdCents: z.number().int().min(20, 'Minimum deposit is $0.20.'),
   maxUsdCents: z.number().int().min(20),
   avgProcessingMinutes: z.number().int().min(1).max(10080).nullable().optional(),
+  rateSource: z.enum(['manual', 'live']),
+  manualRateUsd: z
+    .number({ message: 'Enter a valid rate.' })
+    .positive('Rate must be greater than zero.')
+    .max(1000000000),
+  binanceSymbol: z
+    .union([
+      z.string().trim().regex(/^[A-Z0-9]{5,20}$/, 'Use an uppercase Binance pair like BTCUSDT.'),
+      z.literal(''),
+    ])
+    .optional(),
   feeType: z.enum(['none', 'fixed', 'percent']),
   feeFixedUsdCents: z.number().int().min(0).max(100000000),
   feePercent: z.number().min(0).max(100),
@@ -385,6 +396,11 @@ export const depositSettingsSchema = z.object({
     .int()
     .min(60, 'Quote duration must be at least 1 minute.')
     .max(86400, 'Quote duration cannot exceed 24 hours.'),
+  liveRateMaxStalenessSeconds: z
+    .number({ message: 'Enter a staleness limit.' })
+    .int()
+    .min(60, 'Staleness must be at least 1 minute.')
+    .max(86400, 'Staleness cannot exceed 24 hours.'),
 });
 
 export type DepositSettingsValues = z.infer<typeof depositSettingsSchema>;

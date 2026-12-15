@@ -11,7 +11,9 @@ function mapSettingsRow(row: Record<string, unknown>) {
     timezone: String(row.timezone ?? 'UTC'),
     currency: 'USD' as const,
     acceptedCryptoAssets: String(row.accepted_crypto_assets ?? ''),
-    minCryptoDepositUsd: Number(row.min_crypto_deposit_usd ?? 10),
+    minCryptoDepositUsd:
+      Number(row.min_crypto_deposit_usd_cents ?? Number(row.min_crypto_deposit_usd ?? 10) * 100) /
+      100,
     maxCryptoDepositUsd: Number(row.max_crypto_deposit_usd ?? 5000),
     defaultCredentialDelimiter: String(row.default_credential_delimiter ?? '|'),
     defaultWarrantyHours: Number(row.default_warranty_hours ?? 24),
@@ -65,7 +67,8 @@ export async function PUT(req: NextRequest) {
   }
 
   const v = parsed.data;
-  if (v.maxCryptoDepositUsd < v.minCryptoDepositUsd) {
+  const minCents = Math.round(v.minCryptoDepositUsd * 100);
+  if (v.maxCryptoDepositUsd * 100 < minCents) {
     return NextResponse.json(
       {
         error: 'VALIDATION_ERROR',
@@ -83,7 +86,8 @@ export async function PUT(req: NextRequest) {
       support_email: v.supportEmail,
       timezone: v.timezone,
       accepted_crypto_assets: v.acceptedCryptoAssets,
-      min_crypto_deposit_usd: v.minCryptoDepositUsd,
+      min_crypto_deposit_usd: Math.floor(minCents / 100),
+      min_crypto_deposit_usd_cents: minCents,
       max_crypto_deposit_usd: v.maxCryptoDepositUsd,
       default_credential_delimiter: v.defaultCredentialDelimiter,
       default_warranty_hours: v.defaultWarrantyHours,

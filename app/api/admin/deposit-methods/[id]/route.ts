@@ -67,6 +67,31 @@ export async function PATCH(
   const nextEnabled = v.isEnabled !== undefined ? v.isEnabled : current.is_enabled;
   const nextMin = v.minUsdCents ?? Number(current.min_usd_cents);
   const nextMax = v.maxUsdCents ?? Number(current.max_usd_cents);
+  const nextRateSource =
+    nextMethodType === 'binance_pay'
+      ? 'manual'
+      : (v.rateSource ?? (current.rate_source === 'live' ? 'live' : 'manual'));
+  const nextManualRate = v.manualRateUsd ?? Number(current.manual_rate_usd ?? 1);
+  const nextBinanceSymbol =
+    nextMethodType === 'binance_pay'
+      ? null
+      : v.binanceSymbol !== undefined
+        ? v.binanceSymbol || null
+        : current.binance_symbol;
+
+  if (!(nextManualRate > 0)) {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: 'Rate must be greater than zero.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (nextMethodType === 'crypto' && nextRateSource === 'live' && !nextBinanceSymbol) {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: 'Enter a Binance trading pair for live rates.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
 
   if (nextMax <= nextMin) {
     return NextResponse.json(
@@ -103,6 +128,13 @@ export async function PATCH(
   if (v.instructions !== undefined) update.instructions = v.instructions;
   if (v.minUsdCents !== undefined) update.min_usd_cents = v.minUsdCents;
   if (v.maxUsdCents !== undefined) update.max_usd_cents = v.maxUsdCents;
+  if (v.rateSource !== undefined || v.methodType !== undefined) {
+    update.rate_source = nextRateSource;
+  }
+  if (v.manualRateUsd !== undefined) update.manual_rate_usd = v.manualRateUsd;
+  if (v.binanceSymbol !== undefined || v.methodType !== undefined) {
+    update.binance_symbol = nextBinanceSymbol;
+  }
   if (v.avgProcessingMinutes !== undefined) {
     update.avg_processing_minutes = v.avgProcessingMinutes;
   }

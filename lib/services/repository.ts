@@ -6,6 +6,7 @@ import type {
   Category,
   Coupon,
   CouponStatus,
+  CoinRateRefreshSummary,
   CryptoDepositStatus,
   CryptoDepositsResult,
   Customer,
@@ -219,6 +220,7 @@ export interface AdminDataRepository {
   saveDepositSettings(
     input: DepositSettingsValues
   ): Promise<MutationOutcome<DepositSettings>>;
+  refreshCoinRates(): Promise<MutationOutcome<CoinRateRefreshSummary>>;
   reviewCryptoDeposit(input: CryptoDepositReviewInput): Promise<MutationOutcome<unknown>>;
   listWalletTransactions(
     filters: WalletTxFilterParams

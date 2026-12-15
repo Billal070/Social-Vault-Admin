@@ -305,10 +305,15 @@ export function SettingsView() {
                   <Input
                     id="set-min-dep"
                     type="number"
+                    step="0.01"
+                    min={0.2}
                     className="font-mono tabular-nums"
                     {...form.register('minCryptoDepositUsd', { valueAsNumber: true })}
                   />
                   <FieldError message={form.formState.errors.minCryptoDepositUsd?.message} />
+                  <p className="text-[11px] text-muted-foreground">
+                    Supplied to the Buyer deposit page. Cents are supported, e.g. 0.20.
+                  </p>
                 </div>
 
                 <div className="space-y-1.5">
@@ -316,6 +321,8 @@ export function SettingsView() {
                   <Input
                     id="set-max-dep"
                     type="number"
+                    step="0.01"
+                    min={0.2}
                     className="font-mono tabular-nums"
                     {...form.register('maxCryptoDepositUsd', { valueAsNumber: true })}
                   />

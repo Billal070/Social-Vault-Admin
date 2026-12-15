@@ -8,6 +8,7 @@ function mapSettingsRow(row: Record<string, unknown>) {
   return {
     rateUsdtUsd: Number(row.usdt_usd_rate ?? 1),
     quoteDurationSeconds: Number(row.quote_duration_seconds ?? 600),
+    liveRateMaxStalenessSeconds: Number(row.live_rate_max_staleness_seconds ?? 900),
     updatedAt: (row.updated_at as string | null) ?? null,
   };
 }
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
   const service = createSupabaseServiceClient();
   const { data, error } = await service
     .from('deposit_settings')
-    .select('usdt_usd_rate, quote_duration_seconds, updated_at')
+    .select('usdt_usd_rate, quote_duration_seconds, live_rate_max_staleness_seconds, updated_at')
     .eq('id', 1)
     .single();
 
@@ -59,10 +60,11 @@ export async function PATCH(req: NextRequest) {
     .update({
       usdt_usd_rate: v.rateUsdtUsd,
       quote_duration_seconds: v.quoteDurationSeconds,
+      live_rate_max_staleness_seconds: v.liveRateMaxStalenessSeconds,
       updated_by: auth.owner.userId,
     })
     .eq('id', 1)
-    .select('usdt_usd_rate, quote_duration_seconds, updated_at')
+    .select('usdt_usd_rate, quote_duration_seconds, live_rate_max_staleness_seconds, updated_at')
     .single();
 
   if (error || !data) {
@@ -82,6 +84,7 @@ export async function PATCH(req: NextRequest) {
     metadata: {
       rateUsdtUsd: v.rateUsdtUsd,
       quoteDurationSeconds: v.quoteDurationSeconds,
+      liveRateMaxStalenessSeconds: v.liveRateMaxStalenessSeconds,
     },
   });
 

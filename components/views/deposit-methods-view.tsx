@@ -3,9 +3,11 @@
 import * as React from 'react';
 import {
   AlertTriangle,
+  Coins,
   Percent,
   Plus,
   QrCode,
+  RefreshCw,
   Save,
   Settings2,
   ShieldCheck,
@@ -31,6 +33,7 @@ import {
   useCreateDepositMethodMutation,
   useDepositMethodsQuery,
   useDepositSettingsQuery,
+  useRefreshCoinRatesMutation,
   useUpdateDepositMethodMutation,
   useUpdateDepositSettingsMutation,
 } from '@/lib/queries/admin-queries';
@@ -46,6 +49,18 @@ function toCents(value: string): number {
 
 function toDollars(cents: number | null | undefined): string {
   return ((cents ?? 0) / 100).toFixed(2);
+}
+
+function formatRate(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return '—';
+  return value.toLocaleString('en-US', { maximumFractionDigits: 8 });
+}
+
+function activeRate(method: DepositPaymentMethod): number | null {
+  if (method.methodType === 'binance_pay' || method.rateSource === 'manual') {
+    return method.manualRateUsd;
+  }
+  return method.liveRateUsd;
 }
 
 function methodTitle(method: DepositPaymentMethod): string {
@@ -176,6 +191,34 @@ function MethodCard({
                 {formatUsdCents(method.maxUsdCents)}
               </p>
             </div>
+            <div className="col-span-2">
+              <p className="text-muted-foreground">Exchange rate</p>
+              <p className="flex flex-wrap items-center gap-1.5 text-foreground">
+                <span className="tabular-nums">
+                  ${formatRate(activeRate(method))} / {method.asset}
+                </span>
+                <span
+                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                    method.methodType === 'binance_pay' || method.rateSource === 'manual'
+                      ? 'border-border bg-muted text-muted-foreground'
+                      : method.liveRateUsd !== null
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                        : 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {method.methodType === 'binance_pay' || method.rateSource === 'manual'
+                    ? 'Manual'
+                    : method.liveRateUsd !== null
+                      ? 'Live'
+                      : 'Live · unavailable'}
+                </span>
+                {method.binanceSymbol && (
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {method.binanceSymbol}
+                  </span>
+                )}
+              </p>
+            </div>
             <div>
               <p className="text-muted-foreground">Processing</p>
               <p className="text-foreground">
@@ -247,6 +290,11 @@ function MethodEditor({
   const [processing, setProcessing] = React.useState(
     method?.avgProcessingMinutes ? String(method.avgProcessingMinutes) : ''
   );
+  const [rateSource, setRateSource] = React.useState<'manual' | 'live'>(
+    method?.rateSource ?? 'manual'
+  );
+  const [manualRate, setManualRate] = React.useState(String(method?.manualRateUsd ?? 1));
+  const [binanceSymbol, setBinanceSymbol] = React.useState(method?.binanceSymbol ?? '');
   const [feeType, setFeeType] = React.useState<DepositFeeType>(method?.feeType ?? 'none');
   const [feeFixed, setFeeFixed] = React.useState(toDollars(method?.feeFixedUsdCents ?? 0));
   const [feePercent, setFeePercent] = React.useState(String(method?.feePercent ?? 0));
@@ -264,6 +312,10 @@ function MethodEditor({
   const isBinance = methodType === 'binance_pay';
   const addressError =
     !isBinance && walletAddress ? validateDepositAddress(network, walletAddress) : null;
+  const previewActiveRate =
+    !isBinance && rateSource === 'live'
+      ? (method?.liveRateUsd ?? null)
+      : Number(manualRate) || null;
 
   const handleSave = async () => {
     const minCents = toCents(minUsd);
@@ -301,6 +353,16 @@ function MethodEditor({
       return;
     }
 
+    const manualRateNumber = Number(manualRate);
+    if (!Number.isFinite(manualRateNumber) || manualRateNumber <= 0) {
+      toast.error('Enter an exchange rate greater than zero.');
+      return;
+    }
+    if (!isBinance && rateSource === 'live' && !binanceSymbol.trim()) {
+      toast.error('Enter a Binance trading pair for live rates.');
+      return;
+    }
+
     const input = {
       methodType,
       asset: asset.trim().toUpperCase(),
@@ -315,6 +377,9 @@ function MethodEditor({
       minUsdCents: minCents,
       maxUsdCents: maxCents,
       avgProcessingMinutes: processing.trim() === '' ? null : Number(processing),
+      rateSource: isBinance ? 'manual' : rateSource,
+      manualRateUsd: manualRateNumber,
+      binanceSymbol: isBinance ? '' : binanceSymbol.trim().toUpperCase(),
       feeType,
       feeFixedUsdCents: feeType === 'fixed' ? fixedCents : 0,
       feePercent: feeType === 'percent' ? Number(feePercent) : 0,
@@ -471,6 +536,92 @@ function MethodEditor({
             onChange={(event) => setProcessing(event.target.value)}
             placeholder="e.g. 5"
           />
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-xl border border-border p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Coins className="h-4 w-4 text-muted-foreground" />
+          <span className="text-sm font-medium text-foreground">Exchange rate</span>
+          <span className="ml-auto rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+            {isBinance ? 'Binance Pay · manual only' : rateSource === 'live' ? 'Binance live' : 'Manual'}
+          </span>
+        </div>
+
+        {!isBinance && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
+            <div>
+              <div className="text-xs font-medium text-foreground">Live Rate</div>
+              <div className="text-[11px] text-muted-foreground">
+                Refreshed from Binance every 5 minutes.
+              </div>
+            </div>
+            <Switch
+              aria-label="Live rate"
+              checked={rateSource === 'live'}
+              onCheckedChange={(checked) => setRateSource(checked ? 'live' : 'manual')}
+            />
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="method-manual-rate">
+              {isBinance
+                ? '1 USDT = ? USD'
+                : `Manual rate (USD per 1 ${asset.trim() || 'coin'})`}
+            </Label>
+            <Input
+              id="method-manual-rate"
+              inputMode="decimal"
+              className="tabular-nums"
+              value={manualRate}
+              onChange={(event) => setManualRate(event.target.value)}
+            />
+            <p className="text-[11px] text-muted-foreground">
+              {isBinance
+                ? 'Initial rate is 1.00 (1 USD = 1 USDT). Binance Pay never uses live prices.'
+                : 'Used when Live Rate is off. This is the USD value of one coin.'}
+            </p>
+          </div>
+
+          {!isBinance && (
+            <div className="space-y-1.5">
+              <Label htmlFor="method-binance-pair">Binance pair</Label>
+              <Input
+                id="method-binance-pair"
+                className="font-mono text-xs uppercase"
+                value={binanceSymbol}
+                onChange={(event) => setBinanceSymbol(event.target.value.toUpperCase())}
+                placeholder="BTCUSDT"
+                disabled={rateSource !== 'live'}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Required for live rate. USDT or USD quote pairs only.
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-lg bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
+          Active rate:{' '}
+          <span className="font-semibold tabular-nums text-foreground">
+            ${formatRate(previewActiveRate)}
+          </span>
+          {!isBinance && rateSource === 'live' && (
+            <span>
+              {' '}
+              ·{' '}
+              {method?.liveRateFetchedAt
+                ? `as of ${new Date(method.liveRateFetchedAt).toLocaleString()}`
+                : 'waiting for the next live refresh'}
+            </span>
+          )}
+          {!isBinance && rateSource === 'live' && method?.liveRateError && (
+            <span className="mt-1 block text-amber-600 dark:text-amber-400">
+              Last live error: {method.liveRateError}
+            </span>
+          )}
         </div>
       </div>
 
@@ -640,27 +791,32 @@ function MethodEditor({
 function DepositSettingsCard() {
   const { data: settings, isPending } = useDepositSettingsQuery();
   const mutation = useUpdateDepositSettingsMutation();
-  const [draft, setDraft] = React.useState<{ rate: string; minutes: string } | null>(null);
+  const [draft, setDraft] = React.useState<{ minutes: string; staleness: string } | null>(
+    null
+  );
 
-  const rate = draft?.rate ?? (settings ? String(settings.rateUsdtUsd) : '');
   const minutes =
     draft?.minutes ?? (settings ? String(Math.round(settings.quoteDurationSeconds / 60)) : '');
+  const staleness =
+    draft?.staleness ??
+    (settings ? String(Math.round(settings.liveRateMaxStalenessSeconds / 60)) : '');
 
   const handleSave = async () => {
-    const rateNumber = Number(rate);
     const minutesNumber = Number(minutes);
-    if (!Number.isFinite(rateNumber) || rateNumber <= 0) {
-      toast.error('Enter a USDT rate greater than zero.');
-      return;
-    }
+    const stalenessNumber = Number(staleness);
     if (!Number.isFinite(minutesNumber) || minutesNumber < 1 || minutesNumber > 1440) {
       toast.error('Quote duration must be between 1 and 1440 minutes.');
       return;
     }
+    if (!Number.isFinite(stalenessNumber) || stalenessNumber < 1 || stalenessNumber > 1440) {
+      toast.error('Live rate staleness must be between 1 and 1440 minutes.');
+      return;
+    }
 
     const result = await mutation.mutateAsync({
-      rateUsdtUsd: rateNumber,
+      rateUsdtUsd: settings?.rateUsdtUsd ?? 1,
       quoteDurationSeconds: Math.round(minutesNumber * 60),
+      liveRateMaxStalenessSeconds: Math.round(stalenessNumber * 60),
     });
     if (result.ok) {
       setDraft(null);
@@ -679,7 +835,7 @@ function DepositSettingsCard() {
             Deposit configuration
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Applies to every payment method. The initial rate is 1 USDT = $1.00 (1:1).
+            Quote validity and live-rate freshness. Coin rates are configured per method below.
           </p>
         </div>
         <Button
@@ -698,21 +854,6 @@ function DepositSettingsCard() {
       ) : (
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="deposit-rate">1 USDT = ? USD</Label>
-            <Input
-              id="deposit-rate"
-              inputMode="decimal"
-              className="tabular-nums"
-              value={rate}
-              onChange={(event) =>
-                setDraft({ rate: event.target.value, minutes })
-              }
-            />
-            <p className="text-[11px] text-muted-foreground">
-              Conversion rate used for every new quote.
-            </p>
-          </div>
-          <div className="space-y-1.5">
             <Label htmlFor="deposit-quote-minutes">Quote duration (minutes)</Label>
             <Input
               id="deposit-quote-minutes"
@@ -722,11 +863,28 @@ function DepositSettingsCard() {
               className="tabular-nums"
               value={minutes}
               onChange={(event) =>
-                setDraft({ rate, minutes: event.target.value })
+                setDraft({ minutes: event.target.value, staleness })
               }
             />
             <p className="text-[11px] text-muted-foreground">
               The Buyer countdown. Default is 10 minutes.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="deposit-live-staleness">Live rate max age (minutes)</Label>
+            <Input
+              id="deposit-live-staleness"
+              type="number"
+              min={1}
+              max={1440}
+              className="tabular-nums"
+              value={staleness}
+              onChange={(event) =>
+                setDraft({ minutes, staleness: event.target.value })
+              }
+            />
+            <p className="text-[11px] text-muted-foreground">
+              A live-rate method is hidden from quotes when its Binance price is older than this.
             </p>
           </div>
         </div>
@@ -737,10 +895,33 @@ function DepositSettingsCard() {
 
 export function DepositMethodsView() {
   const { data: methods = [], isPending } = useDepositMethodsQuery();
+  const refreshMutation = useRefreshCoinRatesMutation();
   const [editing, setEditing] = React.useState<DepositPaymentMethod | null>(null);
   const [creating, setCreating] = React.useState(false);
 
   const sheetOpen = creating || Boolean(editing);
+  const hasLiveMethods = methods.some((method) => method.rateSource === 'live');
+
+  const handleRefreshRates = async () => {
+    const result = await refreshMutation.mutateAsync();
+    if (!result.ok) {
+      toast.error('Live rates were not refreshed', { description: result.message });
+      return;
+    }
+    const ok = result.data.results.filter((item) => item.ok).length;
+    const failed = result.data.results.filter((item) => !item.ok);
+    if (result.data.results.length === 0) {
+      toast.success('No live-rate methods to refresh');
+    } else if (failed.length > 0) {
+      toast.error(`${ok} rate(s) refreshed, ${failed.length} failed`, {
+        description: failed
+          .map((item) => `${item.symbol || 'pair'}: ${item.error ?? 'failed'}`)
+          .join(' · '),
+      });
+    } else {
+      toast.success(`${ok} live rate(s) refreshed`);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -767,10 +948,25 @@ export function DepositMethodsView() {
             {methods.length} configured · crypto transfers and Binance Pay
           </p>
         </div>
-        <Button type="button" onClick={() => setCreating(true)}>
-          <Plus className="h-4 w-4" />
-          Add payment method
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {hasLiveMethods && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleRefreshRates()}
+              disabled={refreshMutation.isPending}
+            >
+              <RefreshCw
+                className={refreshMutation.isPending ? 'h-4 w-4 animate-spin' : 'h-4 w-4'}
+              />
+              Refresh live rates
+            </Button>
+          )}
+          <Button type="button" onClick={() => setCreating(true)}>
+            <Plus className="h-4 w-4" />
+            Add payment method
+          </Button>
+        </div>
       </div>
 
       {isPending ? (

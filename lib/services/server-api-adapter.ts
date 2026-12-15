@@ -12,6 +12,7 @@ import type {
   Category,
   Coupon,
   CouponStatus,
+  CoinRateRefreshSummary,
   CryptoDepositsResult,
   Customer,
   CustomerStanding,
@@ -444,6 +445,7 @@ export const serverApiAdminRepository: AdminDataRepository = {
         settings: {
           rateUsdtUsd: 1,
           quoteDurationSeconds: 600,
+          liveRateMaxStalenessSeconds: 900,
           updatedAt: null,
         },
       }
@@ -456,6 +458,14 @@ export const serverApiAdminRepository: AdminDataRepository = {
       '/api/admin/deposit-settings',
       'PATCH',
       input
+    );
+  },
+
+  async refreshCoinRates() {
+    return apiMutate<CoinRateRefreshSummary>(
+      '/api/admin/coin-rates/refresh',
+      'POST',
+      {}
     );
   },
 

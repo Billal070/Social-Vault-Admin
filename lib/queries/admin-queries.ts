@@ -489,6 +489,16 @@ export function useUpdateDepositSettingsMutation() {
   });
 }
 
+export function useRefreshCoinRatesMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => getAdminRepository().refreshCoinRates(),
+    onSuccess: (res) => {
+      if (res.ok) qc.invalidateQueries({ queryKey: adminQueryKeys.depositMethods });
+    },
+  });
+}
+
 export function useReviewCryptoDepositMutation() {
   const qc = useQueryClient();
   return useMutation({

@@ -431,6 +431,12 @@ export interface DepositPaymentMethod {
   minUsdCents: number;
   maxUsdCents: number;
   avgProcessingMinutes: number | null;
+  rateSource: 'manual' | 'live';
+  manualRateUsd: number;
+  binanceSymbol: string | null;
+  liveRateUsd: number | null;
+  liveRateFetchedAt: string | null;
+  liveRateError: string | null;
   feeType: DepositFeeType;
   feeFixedUsdCents: number;
   feePercent: number;
@@ -446,7 +452,21 @@ export interface DepositPaymentMethod {
 export interface DepositSettings {
   rateUsdtUsd: number;
   quoteDurationSeconds: number;
+  liveRateMaxStalenessSeconds: number;
   updatedAt: string | null;
+}
+
+export interface CoinRateRefreshResult {
+  id: string;
+  symbol: string;
+  ok: boolean;
+  rateUsd?: number;
+  error?: string;
+}
+
+export interface CoinRateRefreshSummary {
+  usdtUsd: number;
+  results: CoinRateRefreshResult[];
 }
 
 export interface OrderRefundOption {

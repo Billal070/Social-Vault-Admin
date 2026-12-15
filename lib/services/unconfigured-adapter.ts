@@ -219,11 +219,20 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
   },
 
   async getDepositSettings() {
-    return { rateUsdtUsd: 1, quoteDurationSeconds: 600, updatedAt: null };
+    return {
+      rateUsdtUsd: 1,
+      quoteDurationSeconds: 600,
+      liveRateMaxStalenessSeconds: 900,
+      updatedAt: null,
+    };
   },
 
   async saveDepositSettings() {
     return notConnectedMutation('deposit settings update');
+  },
+
+  async refreshCoinRates() {
+    return notConnectedMutation('coin rate refresh');
   },
 
   async listWalletTransactions() {

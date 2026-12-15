@@ -56,6 +56,16 @@ export async function POST(req: NextRequest) {
 
   const v = parsed.data;
   const network = v.methodType === 'binance_pay' ? 'BINANCE_PAY' : v.network;
+  const rateSource = v.methodType === 'binance_pay' ? 'manual' : v.rateSource;
+  const binanceSymbol =
+    v.methodType === 'binance_pay' ? null : v.binanceSymbol || null;
+
+  if (v.methodType === 'crypto' && rateSource === 'live' && !binanceSymbol) {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: 'Enter a Binance trading pair for live rates.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
 
   const targetError = validateDepositMethodTarget({
     methodType: v.methodType,
@@ -89,6 +99,9 @@ export async function POST(req: NextRequest) {
       min_usd_cents: v.minUsdCents,
       max_usd_cents: v.maxUsdCents,
       avg_processing_minutes: v.avgProcessingMinutes ?? null,
+      rate_source: rateSource,
+      manual_rate_usd: v.manualRateUsd,
+      binance_symbol: binanceSymbol,
       fee_type: v.feeType,
       fee_fixed_usd_cents: v.feeFixedUsdCents,
       fee_percent: v.feePercent,
@@ -121,8 +134,7 @@ export async function POST(req: NextRequest) {
     targetEntity: `deposit_payment_method:${data.id}`,
     sensitivity: 'elevated',
     ipAddress: extractRequestIp(req),
-    metadata: { methodType: v.methodType, asset: v.asset, network, isEnabled: v.isEnabled },
-  });
+    metadata: { methodType: v.methodType, asset: v.asset, network, isEnabled: v.isEnabled },  });
 
   return NextResponse.json(
     { ok: true, data: await toDepositMethodDto(data as DepositMethodRow) },
