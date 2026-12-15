@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import type { AdminNotification } from '@/lib/types/admin';
 import {
   playNotificationSound,
+  sendTestDesktopNotification,
   useAdminNotificationPreferences,
   useAdminNotifications,
   useNotificationPermission,
@@ -54,9 +55,33 @@ export function NotificationsView() {
   const { preferences, update } = useAdminNotificationPreferences();
   const { permission, request } = useNotificationPermission();
   const { data, isPending, markRead } = useAdminNotifications(limit, true);
+  const [testBusy, setTestBusy] = React.useState(false);
 
   const items = data?.items ?? [];
   const unreadCount = data?.unreadCount ?? 0;
+
+  const handleTest = async () => {
+    setTestBusy(true);
+    const result = await sendTestDesktopNotification((href) => router.push(href));
+    setTestBusy(false);
+    if (result.shown) {
+      toast.success(
+        `Test desktop notification sent via ${
+          result.channel === 'service_worker' ? 'service worker' : 'browser API'
+        }`
+      );
+    } else if (result.reason === 'permission') {
+      toast.error('Permission is not granted yet', {
+        description: 'Click "Enable Desktop Notifications" first and allow it in the browser.',
+      });
+    } else if (result.reason === 'unsupported') {
+      toast.error('This browser does not support desktop notifications.');
+    } else {
+      toast.error('The browser did not display the test notification', {
+        description: result.reason,
+      });
+    }
+  };
 
   const handleEnable = async () => {
     const result = await request();
@@ -130,6 +155,15 @@ export function NotificationsView() {
           >
             <Bell className="h-3.5 w-3.5" />
             {permission === 'granted' ? 'Desktop notifications allowed' : 'Enable Desktop Notifications'}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={permission !== 'granted' || testBusy}
+            onClick={() => void handleTest()}
+          >
+            {testBusy ? 'Sending…' : 'Send Test Desktop Notification'}
           </Button>
           {permission === 'denied' && (
             <p className="flex items-start gap-1.5 text-[11px] text-destructive">

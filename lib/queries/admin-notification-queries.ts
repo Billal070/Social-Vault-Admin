@@ -172,49 +172,236 @@ export function useNotificationPermission() {
   return { permission, request };
 }
 
-/** Cross-tab guard so one event never shows several desktop alerts. */
-function alreadyShown(id: string): boolean {
+/* ------------------------------------------------------------------------- */
+/* Desktop notification delivery                                             */
+/* ------------------------------------------------------------------------- */
+
+export interface DesktopDeliveryResult {
+  shown: boolean;
+  /** 'permission' | 'duplicate' | 'unsupported' | 'delivery_failed' | message */
+  reason?: string;
+  /** 'service_worker' or 'window' when shown. */
+  channel?: 'service_worker' | 'window';
+}
+
+function readShownMap(): Record<string, number> {
   try {
     const raw = window.localStorage.getItem(SHOWN_KEY);
     const map = raw ? (JSON.parse(raw) as Record<string, number>) : {};
-    const cutoff = Date.now() - 60 * 60 * 1000;
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
     for (const key of Object.keys(map)) {
       if (map[key] < cutoff) delete map[key];
     }
-    if (map[id]) {
-      window.localStorage.setItem(SHOWN_KEY, JSON.stringify(map));
-      return true;
-    }
-    map[id] = Date.now();
-    window.localStorage.setItem(SHOWN_KEY, JSON.stringify(map));
-    return false;
+    return map;
   } catch {
-    return false;
+    return {};
   }
 }
 
-export function showDesktopNotification(
+function writeShownMap(map: Record<string, number>): void {
+  try {
+    window.localStorage.setItem(SHOWN_KEY, JSON.stringify(map));
+  } catch {
+    // Storage unavailable: dedupe falls back to in-memory per tab.
+  }
+}
+
+let serviceWorkerRegistration: ServiceWorkerRegistration | null | undefined;
+
+async function getServiceWorkerRegistration(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  if (serviceWorkerRegistration !== undefined) return serviceWorkerRegistration;
+  try {
+    const existing = await navigator.serviceWorker.getRegistration('/');
+    const registration = existing ?? (await navigator.serviceWorker.register('/sw.js'));
+    // showNotification needs an active worker; never hang if activation fails.
+    await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
+    serviceWorkerRegistration = registration;
+    return registration;
+  } catch (error) {
+    console.warn('[admin-notifications] service worker unavailable, using window fallback', error);
+    serviceWorkerRegistration = null;
+    return null;
+  }
+}
+
+/** Shows the native alert. Returns success only when the browser accepted it. */
+async function showNativeNotification(
   notification: AdminNotification,
   onOpen: (href: string) => void
-): void {
-  if (getNotificationPermission() !== 'granted') return;
-  if (alreadyShown(notification.id)) return;
+): Promise<DesktopDeliveryResult> {
+  if (getNotificationPermission() !== 'granted') {
+    return { shown: false, reason: 'permission' };
+  }
+
+  const options: NotificationOptions = {
+    body: notification.message,
+    tag: `admin-notification-${notification.id}`,
+    data: { href: notification.href },
+  };
+
+  // Service worker notifications survive page focus changes and support a
+  // proper click handler; the window constructor is the safe fallback.
+  const registration = await getServiceWorkerRegistration();
+  if (registration) {
+    try {
+      await registration.showNotification(notification.title, options);
+      return { shown: true, channel: 'service_worker' };
+    } catch (error) {
+      console.warn('[admin-notifications] showNotification failed, retrying in-window', error);
+    }
+  }
+
   try {
-    const native = new Notification(notification.title, {
-      body: notification.message,
-      tag: `admin-notification-${notification.id}`,
-      icon: '/icon.svg',
-      badge: '/icon.svg',
-    });
+    const native = new Notification(notification.title, options);
     native.onclick = () => {
       window.focus();
       onOpen(notification.href);
       native.close();
     };
-  } catch {
-    // Some browsers only allow notifications from a service worker; the
-    // in-app notification center still works.
+    return { shown: true, channel: 'window' };
+  } catch (error) {
+    console.warn('[admin-notifications] Notification constructor failed', error);
+    return {
+      shown: false,
+      reason: error instanceof Error ? error.message : 'delivery_failed',
+    };
   }
+}
+
+/**
+ * Delivers one desktop alert at most once per browser/device. The dedupe key
+ * is written only AFTER the browser accepted the notification, so a failed
+ * attempt is retried instead of being lost.
+ */
+export async function deliverDesktopNotification(
+  notification: AdminNotification,
+  onOpen: (href: string) => void
+): Promise<DesktopDeliveryResult> {
+  if (typeof window === 'undefined') return { shown: false, reason: 'unsupported' };
+  if (getNotificationPermission() !== 'granted') {
+    return { shown: false, reason: 'permission' };
+  }
+
+  const attempt = async (): Promise<DesktopDeliveryResult> => {
+    if (readShownMap()[notification.id]) {
+      return { shown: false, reason: 'duplicate' };
+    }
+    const result = await showNativeNotification(notification, onOpen);
+    if (result.shown) {
+      const map = readShownMap();
+      map[notification.id] = Date.now();
+      writeShownMap(map);
+    }
+    return result;
+  };
+
+  // Web Locks serializes tabs so two tabs cannot both alert for one event.
+  if ('locks' in navigator && navigator.locks) {
+    try {
+      return await navigator.locks.request(`sv-admin-notification-${notification.id}`, attempt);
+    } catch {
+      return attempt();
+    }
+  }
+  return attempt();
+}
+
+/** Explicit Owner-triggered test alert (never deduplicated). */
+export async function sendTestDesktopNotification(
+  onOpen: (href: string) => void
+): Promise<DesktopDeliveryResult> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return { shown: false, reason: 'unsupported' };
+  }
+  if (getNotificationPermission() !== 'granted') {
+    return { shown: false, reason: 'permission' };
+  }
+  const now = new Date().toISOString();
+  return showNativeNotification(
+    {
+      id: `test-${Date.now()}`,
+      eventType: 'test.desktop',
+      title: 'Social Vault Admin test notification',
+      message: 'Desktop notifications are working. Click to focus the Admin panel.',
+      severity: 'info',
+      recordType: null,
+      recordId: null,
+      href: '/notifications',
+      readAt: null,
+      createdAt: now,
+    },
+    onOpen
+  );
+}
+
+/**
+ * Watches the loaded notification list (Realtime refetch OR polling) and shows
+ * one desktop alert for every eligible notification created after mount.
+ */
+export function useAdminNotificationDesktopAlerts(options: {
+  enabled: boolean;
+  items: AdminNotification[];
+  preferences: AdminNotificationPreferences;
+  onOpen: (href: string) => void;
+}): void {
+  const { enabled, items, preferences, onOpen } = options;
+  const startedAtRef = useRef<number | null>(null);
+  const handledRef = useRef<Set<string>>(new Set());
+  const optionsRef = useRef({ preferences, onOpen });
+
+  useEffect(() => {
+    optionsRef.current = { preferences, onOpen };
+  }, [preferences, onOpen]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const startedAt = (startedAtRef.current ??= Date.now());
+    for (const item of items) {
+      if (handledRef.current.has(item.id)) continue;
+      handledRef.current.add(item.id);
+
+      // Existing unread history must not spam alerts on page load.
+      const createdAt = Date.parse(item.createdAt);
+      if (!Number.isFinite(createdAt) || createdAt <= startedAt) continue;
+
+      const { preferences: prefs, onOpen: open } = optionsRef.current;
+      if (!prefs.desktopEnabled) continue;
+      if (!prefs.categories[categoryForEvent(item.eventType)]) continue;
+
+      void deliverDesktopNotification(item, open).then((result) => {
+        // A failed attempt is retried on the next refresh instead of being lost.
+        if (!result.shown && result.reason !== 'duplicate') {
+          handledRef.current.delete(item.id);
+        }
+      });
+      if (prefs.soundEnabled) playNotificationSound();
+    }
+  }, [enabled, items]);
+}
+
+/** Routes clicks coming back from the service worker notification handler. */
+export function useNotificationClickNavigation(onNavigate: (href: string) => void): void {
+  const navigateRef = useRef(onNavigate);
+
+  useEffect(() => {
+    navigateRef.current = onNavigate;
+  }, [onNavigate]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handler = (event: MessageEvent) => {
+      const data = event.data as { type?: string; href?: string } | null;
+      if (data?.type === 'sv-admin-notification-click' && data.href) {
+        navigateRef.current(data.href);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handler);
+    return () => navigator.serviceWorker.removeEventListener('message', handler);
+  }, []);
 }
 
 let audioContext: AudioContext | null = null;
@@ -274,7 +461,7 @@ export function useAdminNotifications(limit = 20, enabled = true) {
     queryKey: [...ADMIN_NOTIFICATIONS_KEY, 'list', limit],
     queryFn: () => fetchAdminNotifications(limit, 0),
     enabled,
-    refetchInterval: 60_000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     staleTime: 15_000,
   });

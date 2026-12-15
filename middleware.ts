@@ -7,7 +7,7 @@ import {
 } from '@/lib/supabase/config';
 import { evaluateOwnerAuthorization } from '@/lib/server/auth-helpers';
 
-const PUBLIC_PATHS = new Set(['/login']);
+const PUBLIC_PATHS = new Set(['/login', '/sw.js']);
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;

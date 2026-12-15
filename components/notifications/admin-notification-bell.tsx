@@ -10,12 +10,11 @@ import { cn } from '@/lib/utils';
 import type { AdminNotification } from '@/lib/types/admin';
 import {
   ADMIN_NOTIFICATIONS_KEY,
-  categoryForEvent,
-  playNotificationSound,
-  showDesktopNotification,
+  useAdminNotificationDesktopAlerts,
   useAdminNotificationPreferences,
   useAdminNotificationRealtime,
   useAdminNotifications,
+  useNotificationClickNavigation,
 } from '@/lib/queries/admin-notification-queries';
 
 function SeverityIcon({ severity }: { severity: AdminNotification['severity'] }) {
@@ -41,13 +40,25 @@ export function AdminNotificationBell({ configured }: { configured: boolean }) {
   const items = data?.items ?? [];
   const unreadCount = data?.unreadCount ?? 0;
 
-  useAdminNotificationRealtime(configured, (notification) => {
+  const handleNavigate = React.useCallback(
+    (href: string) => {
+      router.push(href);
+    },
+    [router]
+  );
+
+  // Desktop alerts are driven by the loaded list, so Realtime and polling both
+  // produce native notifications exactly once per event.
+  useAdminNotificationDesktopAlerts({
+    enabled: configured,
+    items,
+    preferences,
+    onOpen: handleNavigate,
+  });
+  useNotificationClickNavigation(handleNavigate);
+
+  useAdminNotificationRealtime(configured, () => {
     void queryClient.invalidateQueries({ queryKey: ADMIN_NOTIFICATIONS_KEY });
-    if (!preferences.categories[categoryForEvent(notification.eventType)]) return;
-    if (preferences.desktopEnabled) {
-      showDesktopNotification(notification, (href) => router.push(href));
-    }
-    if (preferences.soundEnabled) playNotificationSound();
   });
 
   React.useEffect(() => {
