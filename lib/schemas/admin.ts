@@ -45,8 +45,7 @@ export const productFormSchema = z.object({
   buyerSummary: z
     .string()
     .trim()
-    .min(10, 'Provide a concise buyer-safe product description (min 10 characters).')
-    .max(500),
+    .max(500, 'Buyer summary is limited to 500 characters.'),
   internalFulfillmentNote: z.string().trim().max(400),
   // Automated delivery configuration. Optional so existing callers keep working;
   // the Admin API treats undefined as "disabled / no mapping".

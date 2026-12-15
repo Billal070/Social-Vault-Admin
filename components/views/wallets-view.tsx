@@ -718,7 +718,7 @@ export function WalletsView() {
         open={Boolean(viewDepositId)}
         onOpenChange={(open) => !open && handleCloseView()}
       >
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="flex max-h-[90dvh] flex-col gap-4 overflow-hidden sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Deposit Details</DialogTitle>
             <DialogDescription>
@@ -727,7 +727,8 @@ export function WalletsView() {
             </DialogDescription>
           </DialogHeader>
 
-          {depositDetailQuery.isPending ? (
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            {depositDetailQuery.isPending ? (
             <p className="text-xs text-muted-foreground">Loading deposit details…</p>
           ) : !depositDetail || !viewBadge ? (
             <div className="space-y-1">
@@ -979,8 +980,9 @@ export function WalletsView() {
               )}
             </div>
           )}
+          </div>
 
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t border-border bg-card pt-3">
             <Button type="button" variant="outline" onClick={handleCloseView}>
               Close
             </Button>

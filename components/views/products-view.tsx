@@ -1427,7 +1427,7 @@ export function ProductsView() {
 
             <div className="space-y-1.5">
               <Label htmlFor="product-buyer-summary">
-                Buyer-Facing Summary (Never include internal sourcing details)
+                Buyer-Facing Summary <span className="font-normal text-muted-foreground">(optional)</span>
               </Label>
               <Textarea
                 id="product-buyer-summary"
