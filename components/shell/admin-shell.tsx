@@ -47,9 +47,16 @@ function SidebarBrand({ collapsed }: { collapsed: boolean }) {
         collapsed ? 'justify-center px-2' : 'gap-2.5'
       )}
     >
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#4F52E8] text-white">
-        <Shield className="h-4 w-4" />
-      </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/brand/logo.webp"
+        alt=""
+        width={32}
+        height={32}
+        fetchPriority="high"
+        decoding="async"
+        className="h-8 w-8 shrink-0 rounded-lg object-contain"
+      />
       {!collapsed && (
         <span className="font-display text-sm font-semibold tracking-tight text-sidebar-foreground whitespace-nowrap">
           Social Vault Admin

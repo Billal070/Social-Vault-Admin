@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { AlertTriangle, ArrowLeft, Moon, Shield, ShieldAlert, Sun } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Moon, ShieldAlert, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -80,9 +80,16 @@ export function LoginPreviewView() {
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <header className="flex h-14 items-center justify-between border-b border-border bg-card px-4 sm:px-6">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#4F52E8] text-white">
-            <Shield className="h-4 w-4" />
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/brand/logo.webp"
+            alt=""
+            width={32}
+            height={32}
+            fetchPriority="high"
+            decoding="async"
+            className="h-8 w-8 shrink-0 rounded-lg object-contain"
+          />
           <span className="font-display text-sm font-semibold tracking-tight text-foreground">
             Social Vault Admin
           </span>
