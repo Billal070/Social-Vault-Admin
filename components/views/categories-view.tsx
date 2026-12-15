@@ -1,9 +1,25 @@
 'use client';
 
 import * as React from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { FolderTree, Pencil, Plus } from 'lucide-react';
+import {
+  BadgeCheck,
+  FolderTree,
+  Globe,
+  Layers,
+  Megaphone,
+  Pencil,
+  Plus,
+  Shield,
+  Sparkles,
+  Tag,
+  Trash2,
+  UploadCloud,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -40,6 +56,7 @@ import {
   useUpdateCategoryMutation,
 } from '@/lib/queries/admin-queries';
 import {
+  CATEGORY_ICON_OPTIONS,
   categoryFormSchema,
   type CategoryFormValues,
 } from '@/lib/schemas/admin';
@@ -62,18 +79,56 @@ const DEFAULT_VALUES: CategoryFormValues = {
   platformName: 'Facebook',
   description: '',
   defaultCredentialTemplate: 'fb-2fa-5',
+  icon: 'layers',
   sortOrder: 0,
   isVisible: true,
 };
 
 const VALID_TEMPLATES = new Set(['fb-standard-4', 'fb-2fa-5', 'fb-full-6']);
 
+function CategoryGlyph({ name, className }: { name: string; className?: string }) {
+  switch (name) {
+    case 'shield':
+      return <Shield className={className} />;
+    case 'users':
+      return <Users className={className} />;
+    case 'megaphone':
+      return <Megaphone className={className} />;
+    case 'badge-check':
+      return <BadgeCheck className={className} />;
+    case 'globe':
+      return <Globe className={className} />;
+    case 'tag':
+      return <Tag className={className} />;
+    case 'wallet':
+      return <Wallet className={className} />;
+    case 'sparkles':
+      return <Sparkles className={className} />;
+    case 'layers':
+      return <Layers className={className} />;
+    default:
+      return <Layers className={className} />;
+  }
+}
+
+function normalizeIcon(value: string | null | undefined): CategoryFormValues['icon'] {
+  return CATEGORY_ICON_OPTIONS.includes(value as CategoryFormValues['icon'])
+    ? (value as CategoryFormValues['icon'])
+    : 'layers';
+}
+
 export function CategoriesView() {
   const [search, setSearch] = React.useState('');
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editingCategory, setEditingCategory] = React.useState<Category | null>(null);
+  const [imagePreview, setImagePreview] = React.useState<string | null>(null);
+  const [pendingPreview, setPendingPreview] = React.useState<string | null>(null);
+  const [imageBusy, setImageBusy] = React.useState(false);
+  const [imageError, setImageError] = React.useState<string | null>(null);
+  const imageInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
+  const queryClient = useQueryClient();
   const { data, isPending } = useCategoriesQuery({ search });
   const createMutation = useCreateCategoryMutation();
   const updateMutation = useUpdateCategoryMutation();
@@ -85,12 +140,18 @@ export function CategoriesView() {
 
   const openCreateDialog = () => {
     setEditingCategory(null);
+    setImagePreview(null);
+    setPendingPreview(null);
+    setImageError(null);
     form.reset(DEFAULT_VALUES);
     setDialogOpen(true);
   };
 
   const openEditDialog = (cat: Category) => {
     setEditingCategory(cat);
+    setImagePreview(cat.imageUrl);
+    setPendingPreview(null);
+    setImageError(null);
     const tpl = VALID_TEMPLATES.has(cat.defaultCredentialTemplate)
       ? (cat.defaultCredentialTemplate as CategoryFormValues['defaultCredentialTemplate'])
       : 'fb-2fa-5';
@@ -100,6 +161,7 @@ export function CategoriesView() {
       platformName: cat.platformName,
       description: cat.description,
       defaultCredentialTemplate: tpl,
+      icon: normalizeIcon(cat.icon),
       sortOrder: cat.sortOrder,
       isVisible: cat.isVisible,
     });
@@ -125,6 +187,7 @@ export function CategoriesView() {
         platformName: cat.platformName,
         description: cat.description,
         defaultCredentialTemplate: tpl,
+        icon: normalizeIcon(cat.icon),
         sortOrder: cat.sortOrder,
         isVisible: nextVisible,
       },
@@ -135,6 +198,67 @@ export function CategoriesView() {
       toast.info('Live data is unavailable', { description: result.message });
     } else {
       toast.error('Failed to update visibility', { description: result.message });
+    }
+  };
+
+  const handleImageFile = async (file: File | undefined) => {
+    if (!file || !editingCategory) return;
+    setImageError(null);
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setImageError('Use a PNG, JPG or WebP image.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setImageError('Image must be 2 MB or smaller.');
+      return;
+    }
+
+    const localUrl = URL.createObjectURL(file);
+    setPendingPreview(localUrl);
+    setImageBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const response = await fetch(
+        `/api/admin/categories/${encodeURIComponent(editingCategory.id)}/image`,
+        { method: 'POST', body: form, credentials: 'same-origin', cache: 'no-store' }
+      );
+      const json = (await response.json().catch(() => ({}))) as {
+        data?: { imageUrl?: string | null };
+        message?: string;
+      };
+      if (!response.ok) throw new Error(json.message ?? 'Could not upload the image.');
+      setImagePreview(json.data?.imageUrl ?? null);
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'categories'] });
+      toast.success('Category image saved');
+    } catch (error) {
+      setImageError(error instanceof Error ? error.message : 'Could not upload the image.');
+    } finally {
+      URL.revokeObjectURL(localUrl);
+      setPendingPreview(null);
+      setImageBusy(false);
+      if (imageInputRef.current) imageInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveImage = async () => {
+    if (!editingCategory || imageBusy) return;
+    setImageError(null);
+    setImageBusy(true);
+    try {
+      const response = await fetch(
+        `/api/admin/categories/${encodeURIComponent(editingCategory.id)}/image`,
+        { method: 'DELETE', credentials: 'same-origin', cache: 'no-store' }
+      );
+      const json = (await response.json().catch(() => ({}))) as { message?: string };
+      if (!response.ok) throw new Error(json.message ?? 'Could not remove the image.');
+      setImagePreview(null);
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'categories'] });
+      toast.success('Category image removed');
+    } catch (error) {
+      setImageError(error instanceof Error ? error.message : 'Could not remove the image.');
+    } finally {
+      setImageBusy(false);
     }
   };
 
@@ -203,7 +327,19 @@ export function CategoriesView() {
       >
         {data?.items.map((cat) => (
           <TableRow key={cat.id}>
-            <TableCell className="font-medium text-foreground">{cat.name}</TableCell>
+            <TableCell className="font-medium text-foreground">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-white text-muted-foreground">
+                  {cat.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={cat.imageUrl} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <CategoryGlyph name={cat.icon ?? 'layers'} className="h-4 w-4" />
+                  )}
+                </span>
+                <span className="truncate">{cat.name}</span>
+              </div>
+            </TableCell>
             <TableCell className="text-xs text-muted-foreground">{cat.platformName}</TableCell>
             <TableCell className="font-mono text-xs text-muted-foreground">{cat.slug}</TableCell>
             <TableCell className="font-mono text-xs text-muted-foreground">
@@ -338,6 +474,108 @@ export function CategoriesView() {
                 {...form.register('description')}
               />
               <FieldError message={form.formState.errors.description?.message} />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Category Icon</Label>
+              <Select
+                value={form.watch('icon')}
+                onValueChange={(value) =>
+                  form.setValue('icon', value as CategoryFormValues['icon'], {
+                    shouldValidate: true,
+                  })
+                }
+              >
+                <SelectTrigger aria-label="Category icon">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CATEGORY_ICON_OPTIONS.map((key) => (
+                    <SelectItem key={key} value={key}>
+                      {key}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Shown on the Buyer storefront when no custom image is uploaded.
+              </p>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-border p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-medium text-foreground">Category Image</span>
+                <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                  {imagePreview ? 'Custom' : 'Icon fallback'}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-white">
+                  {pendingPreview || imagePreview ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={pendingPreview ?? imagePreview ?? ''}
+                      alt="Category image preview"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <CategoryGlyph
+                      name={form.watch('icon') ?? 'layers'}
+                      className="h-7 w-7 text-muted-foreground"
+                    />
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-2">
+                  {editingCategory ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={imageBusy}
+                        onClick={() => imageInputRef.current?.click()}
+                      >
+                        <UploadCloud className="h-3.5 w-3.5" />
+                        {imagePreview ? 'Replace image' : 'Upload image'}
+                      </Button>
+                      {imagePreview && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={imageBusy}
+                          onClick={() => void handleRemoveImage()}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </Button>
+                      )}
+                      {imageBusy && (
+                        <span className="text-[11px] text-muted-foreground">Uploading…</span>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      Create the category first, then upload a custom image.
+                    </p>
+                  )}
+                  <input
+                    ref={imageInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    onChange={(event) => void handleImageFile(event.target.files?.[0])}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    PNG, JPG or WebP · up to 2 MB.
+                  </p>
+                  {imageError && (
+                    <p className="text-xs font-medium text-destructive">{imageError}</p>
+                  )}
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center justify-between rounded-lg border border-border px-3.5 py-2.5">

@@ -3,6 +3,7 @@ import { categoryFormSchema } from '@/lib/schemas/admin';
 import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
+import { CATEGORY_IMAGE_BUCKET } from '@/lib/server/category-media';
 
 export async function GET(req: NextRequest) {
   const auth = await requireOwnerSession(req);
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest) {
   let query = service
     .from('categories')
     .select(
-      'id, name, slug, platform_name, description, default_credential_template, sort_order, is_visible, created_at, products(id)'
+      'id, name, slug, platform_name, description, default_credential_template, sort_order, is_visible, created_at, icon, image_path, products(id)'
     )
     .order('sort_order', { ascending: true })
     .order('name', { ascending: true });
@@ -32,7 +33,21 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  let items = (data ?? []).map((row) => ({
+  const rows = (data ?? []) as Array<Record<string, unknown>>;
+  const signedUrls = new Map<string, string | null>();
+  await Promise.all(
+    rows
+      .filter((row) => Boolean(row.image_path))
+      .map(async (row) => {
+        const path = row.image_path as string;
+        const { data: signed } = await service.storage
+          .from(CATEGORY_IMAGE_BUCKET)
+          .createSignedUrl(path, 3600);
+        signedUrls.set(path, signed?.signedUrl ?? null);
+      })
+  );
+
+  let items = rows.map((row) => ({
     id: row.id as string,
     name: row.name as string,
     slug: row.slug as string,
@@ -43,6 +58,9 @@ export async function GET(req: NextRequest) {
     isVisible: Boolean(row.is_visible),
     productCount: Array.isArray(row.products) ? row.products.length : 0,
     createdAt: row.created_at as string,
+    icon: (row.icon as string | null) ?? null,
+    imagePath: (row.image_path as string | null) ?? null,
+    imageUrl: row.image_path ? (signedUrls.get(row.image_path as string) ?? null) : null,
   }));
 
   if (search) {
@@ -90,6 +108,7 @@ export async function POST(req: NextRequest) {
       platform_name: v.platformName,
       description: v.description,
       default_credential_template: v.defaultCredentialTemplate,
+      icon: v.icon,
       sort_order: v.sortOrder,
       is_visible: v.isVisible,
     })
@@ -127,6 +146,9 @@ export async function POST(req: NextRequest) {
         isVisible: Boolean(data.is_visible),
         productCount: 0,
         createdAt: data.created_at,
+        icon: data.icon ?? null,
+        imagePath: null,
+        imageUrl: null,
       },
     },
     { status: 201, headers: NO_STORE_HEADERS }

@@ -109,6 +109,18 @@ export const deliveryTypeFormSchema = z.object({
 
 export type DeliveryTypeFormValues = z.infer<typeof deliveryTypeFormSchema>;
 
+export const CATEGORY_ICON_OPTIONS = [
+  'shield',
+  'users',
+  'megaphone',
+  'badge-check',
+  'globe',
+  'layers',
+  'tag',
+  'wallet',
+  'sparkles',
+] as const;
+
 export const categoryFormSchema = z.object({
   name: z.string().trim().min(2, 'Category name is required.').max(80),
   slug: z
@@ -123,6 +135,7 @@ export const categoryFormSchema = z.object({
     .max(60),
   description: z.string().trim().min(6, 'Provide a short category description.').max(260),
   defaultCredentialTemplate: z.enum(['fb-standard-4', 'fb-2fa-5', 'fb-full-6']),
+  icon: z.enum(CATEGORY_ICON_OPTIONS),
   sortOrder: z
     .number({ message: 'Enter a valid priority number.' })
     .int('Must be a whole number.')

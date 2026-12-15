@@ -4,6 +4,7 @@ import { categoryFormSchema } from '@/lib/schemas/admin';
 import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
+import { CATEGORY_IMAGE_BUCKET } from '@/lib/server/category-media';
 
 const uuidSchema = z.string().uuid();
 
@@ -44,6 +45,7 @@ export async function PATCH(
       platform_name: v.platformName,
       description: v.description,
       default_credential_template: v.defaultCredentialTemplate,
+      icon: v.icon,
       sort_order: v.sortOrder,
       is_visible: v.isVisible,
     })
@@ -79,6 +81,14 @@ export async function PATCH(
     },
   });
 
+  let imageUrl: string | null = null;
+  if (data.image_path) {
+    const { data: signed } = await service.storage
+      .from(CATEGORY_IMAGE_BUCKET)
+      .createSignedUrl(data.image_path as string, 3600);
+    imageUrl = signed?.signedUrl ?? null;
+  }
+
   return NextResponse.json(
     {
       ok: true,
@@ -93,6 +103,9 @@ export async function PATCH(
         isVisible: Boolean(data.is_visible),
         productCount: Array.isArray(data.products) ? data.products.length : 0,
         createdAt: data.created_at,
+        icon: data.icon ?? null,
+        imagePath: data.image_path ?? null,
+        imageUrl,
       },
     },
     { headers: NO_STORE_HEADERS }

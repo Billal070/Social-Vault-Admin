@@ -56,6 +56,7 @@ test('unconfiguredAdminRepository mutations return BACKEND_NOT_CONNECTED without
       platformName: 'Facebook',
       description: 'Updated description.',
       defaultCredentialTemplate: 'fb-2fa-5',
+      icon: 'layers',
       sortOrder: 1,
       isVisible: true,
     }),

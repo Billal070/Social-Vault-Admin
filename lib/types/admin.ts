@@ -61,6 +61,9 @@ export interface Category {
   isVisible: boolean;
   productCount: number;
   createdAt: string;
+  icon: string | null;
+  imagePath: string | null;
+  imageUrl: string | null;
 }
 
 export interface Product {
