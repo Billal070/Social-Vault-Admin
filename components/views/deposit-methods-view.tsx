@@ -133,15 +133,29 @@ function MethodCard({
   return (
     <div className="space-y-4 rounded-xl border border-border bg-card p-5">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="font-display text-base font-semibold text-foreground">
-            {methodTitle(method)}
-          </h2>
-          <p className="font-mono text-[11px] text-muted-foreground">
-            {method.methodType === 'binance_pay'
-              ? 'BINANCE PAY · no network'
-              : `${method.asset} / ${method.network}`}
-          </p>
+        <div className="flex min-w-0 items-center gap-3">
+          {method.logoPreviewUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={method.logoPreviewUrl}
+              alt={`${method.asset} logo`}
+              className="h-10 w-10 shrink-0 rounded-lg border border-border bg-white object-contain p-0.5"
+            />
+          ) : (
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted font-display text-sm font-bold text-foreground">
+              {method.asset.slice(0, 1)}
+            </span>
+          )}
+          <div className="min-w-0">
+            <h2 className="font-display text-base font-semibold text-foreground">
+              {methodTitle(method)}
+            </h2>
+            <p className="font-mono text-[11px] text-muted-foreground">
+              {method.methodType === 'binance_pay'
+                ? 'BINANCE PAY · no network'
+                : `${method.asset} / ${method.network}`}
+            </p>
+          </div>
         </div>
         <span
           className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
@@ -318,11 +332,28 @@ function MethodEditor({
   const [qrError, setQrError] = React.useState<string | null>(null);
   const qrInputRef = React.useRef<HTMLInputElement | null>(null);
 
+  const [logoPreview, setLogoPreview] = React.useState<string | null>(
+    method?.logoPreviewUrl ?? null
+  );
+  const [logoFile, setLogoFile] = React.useState<{ file: File; previewUrl: string } | null>(
+    null
+  );
+  const [logoBusy, setLogoBusy] = React.useState(false);
+  const [logoError, setLogoError] = React.useState<string | null>(null);
+  const logoInputRef = React.useRef<HTMLInputElement | null>(null);
+
   React.useEffect(
     () => () => {
       if (qrFile?.previewUrl) URL.revokeObjectURL(qrFile.previewUrl);
     },
     [qrFile]
+  );
+
+  React.useEffect(
+    () => () => {
+      if (logoFile?.previewUrl) URL.revokeObjectURL(logoFile.previewUrl);
+    },
+    [logoFile]
   );
 
   const isBinance = methodType === 'binance_pay';
@@ -436,6 +467,78 @@ function MethodEditor({
       onClose();
     } else {
       toast.error('Method was not saved', { description: result.message });
+    }
+  };
+
+  const handleLogoFile = (file: File | undefined) => {
+    setLogoError(null);
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setLogoError('Use a PNG, JPG or WebP image.');
+      if (logoInputRef.current) logoInputRef.current.value = '';
+      return;
+    }
+    if (file.size > 1024 * 1024) {
+      setLogoError('Logo image must be 1 MB or smaller.');
+      if (logoInputRef.current) logoInputRef.current.value = '';
+      return;
+    }
+    setLogoFile({ file, previewUrl: URL.createObjectURL(file) });
+  };
+
+  const saveLogo = async () => {
+    if (!method || !logoFile || logoBusy) return;
+    setLogoBusy(true);
+    setLogoError(null);
+    try {
+      const form = new FormData();
+      form.append('file', logoFile.file);
+      const response = await fetch(
+        `/api/admin/deposit-methods/${encodeURIComponent(method.id)}/logo`,
+        { method: 'POST', body: form, credentials: 'same-origin', cache: 'no-store' }
+      );
+      const json = (await response.json().catch(() => ({}))) as {
+        message?: string;
+        data?: DepositPaymentMethod;
+      };
+      if (!response.ok || !json.data) {
+        throw new Error(json.message ?? 'Could not save the logo image.');
+      }
+      setLogoPreview(json.data.logoPreviewUrl);
+      setLogoFile(null);
+      if (logoInputRef.current) logoInputRef.current.value = '';
+      toast.success('Token logo saved');
+    } catch (error) {
+      setLogoError(error instanceof Error ? error.message : 'Could not save the logo image.');
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+
+  const removeLogo = async () => {
+    if (!method || logoBusy) return;
+    setLogoBusy(true);
+    setLogoError(null);
+    try {
+      const response = await fetch(
+        `/api/admin/deposit-methods/${encodeURIComponent(method.id)}/logo`,
+        { method: 'DELETE', credentials: 'same-origin', cache: 'no-store' }
+      );
+      const json = (await response.json().catch(() => ({}))) as {
+        message?: string;
+        data?: DepositPaymentMethod;
+      };
+      if (!response.ok || !json.data) {
+        throw new Error(json.message ?? 'Could not remove the logo image.');
+      }
+      setLogoPreview(json.data.logoPreviewUrl);
+      setLogoFile(null);
+      if (logoInputRef.current) logoInputRef.current.value = '';
+      toast.success('Token logo removed');
+    } catch (error) {
+      setLogoError(error instanceof Error ? error.message : 'Could not remove the logo image.');
+    } finally {
+      setLogoBusy(false);
     }
   };
 
@@ -599,6 +702,88 @@ function MethodEditor({
           </div>
         </>
       )}
+
+      <div className="space-y-3 rounded-xl border border-border p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Coins className="h-4 w-4 text-muted-foreground" />
+          <span className="text-sm font-medium text-foreground">Token logo</span>
+          <span className="ml-auto rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+            {logoPreview ? 'Custom' : 'Symbol fallback'}
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-white p-1">
+            {logoFile?.previewUrl || logoPreview ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={logoFile?.previewUrl ?? logoPreview ?? ''}
+                alt="Token logo preview"
+                className="h-full w-full object-contain"
+              />
+            ) : (
+              <span className="font-display text-sm font-bold text-muted-foreground">
+                {asset.trim().slice(0, 4) || '?'}
+              </span>
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1 space-y-2">
+            {method ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => logoInputRef.current?.click()}
+                    disabled={logoBusy}
+                  >
+                    <UploadCloud className="h-3.5 w-3.5" />
+                    {logoPreview ? 'Replace logo' : 'Upload logo'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void saveLogo()}
+                    disabled={!logoFile || logoBusy}
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {logoBusy ? 'Saving…' : 'Save logo'}
+                  </Button>
+                  {logoPreview && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void removeLogo()}
+                      disabled={logoBusy}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </Button>
+                  )}
+                </div>
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="sr-only"
+                  onChange={(event) => handleLogoFile(event.target.files?.[0])}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  PNG, JPG or WebP · up to 1 MB. Shown to Buyers next to this token.
+                </p>
+              </>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                Save this payment method first, then upload a token logo.
+              </p>
+            )}
+            {logoError && <p className="text-xs font-medium text-destructive">{logoError}</p>}
+          </div>
+        </div>
+      </div>
 
       <div className="space-y-1.5">
         <Label htmlFor="method-qr">QR payload (optional)</Label>

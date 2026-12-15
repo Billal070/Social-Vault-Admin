@@ -465,6 +465,9 @@ export interface DepositPaymentMethod {
   qrImagePath: string | null;
   qrImageUpdatedAt: string | null;
   qrDataUrl: string | null;
+  logoImagePath: string | null;
+  logoUpdatedAt: string | null;
+  logoPreviewUrl: string | null;
 }
 
 export interface DepositSettings {

@@ -4,8 +4,49 @@ import type { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { buildQrPayload, validateDepositAddress } from '@/lib/format/deposit-address';
 
 export const DEPOSIT_QR_BUCKET = 'deposit-qr';
+export const DEPOSIT_LOGO_BUCKET = 'deposit-logos';
 export const MAX_QR_BYTES = 2 * 1024 * 1024;
+export const MAX_LOGO_BYTES = 1024 * 1024;
 export const ALLOWED_QR_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+export const ALLOWED_LOGO_TYPES = ALLOWED_QR_TYPES;
+
+/** Detects the real image type from magic bytes, ignoring a spoofed MIME type. */
+export function detectDepositImageType(
+  bytes: Uint8Array
+): 'image/png' | 'image/jpeg' | 'image/webp' | null {
+  if (
+    bytes.length > 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    return 'image/png';
+  }
+  if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.length > 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+export const DEPOSIT_IMAGE_EXTENSIONS = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+} as const;
 
 export interface DepositMethodRow {
   id: string;
@@ -40,11 +81,14 @@ export interface DepositMethodRow {
   qr_mode?: string | null;
   qr_image_path?: string | null;
   qr_image_updated_at?: string | null;
+  logo_image_path?: string | null;
+  logo_updated_at?: string | null;
 }
 
 export async function toDepositMethodDto(
   row: DepositMethodRow,
-  qrImageUrl?: string | null
+  qrImageUrl?: string | null,
+  logoPreviewUrl?: string | null
 ): Promise<DepositPaymentMethod> {
   const methodType = row.method_type === 'binance_pay' ? 'binance_pay' : 'crypto';
   const payload = buildQrPayload({
@@ -112,6 +156,9 @@ export async function toDepositMethodDto(
     qrImagePath: row.qr_image_path ?? null,
     qrImageUpdatedAt: row.qr_image_updated_at ?? null,
     qrDataUrl,
+    logoImagePath: row.logo_image_path ?? null,
+    logoUpdatedAt: row.logo_updated_at ?? null,
+    logoPreviewUrl: logoPreviewUrl ?? null,
   };
 }
 
@@ -153,5 +200,14 @@ export async function toDepositMethodDtoWithQr(
       .createSignedUrl(row.qr_image_path, 3600);
     qrImageUrl = data?.signedUrl ?? null;
   }
-  return toDepositMethodDto(row, qrImageUrl);
+
+  let logoPreviewUrl: string | null = null;
+  if (row.logo_image_path) {
+    const { data } = await service.storage
+      .from(DEPOSIT_LOGO_BUCKET)
+      .createSignedUrl(row.logo_image_path, 3600);
+    logoPreviewUrl = data?.signedUrl ?? null;
+  }
+
+  return toDepositMethodDto(row, qrImageUrl, logoPreviewUrl);
 }

@@ -5,44 +5,14 @@ import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
 import {
   ALLOWED_QR_TYPES,
+  DEPOSIT_IMAGE_EXTENSIONS,
   DEPOSIT_QR_BUCKET,
   MAX_QR_BYTES,
+  detectDepositImageType,
   toDepositMethodDtoWithQr,
 } from '@/lib/server/deposit-methods';
 
 const uuidSchema = z.string().uuid();
-
-/** Detects the real image type from magic bytes, ignoring a spoofed MIME type. */
-function detectImageType(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 'image/webp' | null {
-  if (
-    bytes.length > 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47
-  ) {
-    return 'image/png';
-  }
-  if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return 'image/jpeg';
-  }
-  if (
-    bytes.length > 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
-    return 'image/webp';
-  }
-  return null;
-}
-
-const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' } as const;
 
 /** Owner-only upload/replace of the QR image for one payment method. */
 export async function POST(
@@ -96,7 +66,7 @@ export async function POST(
   }
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const detectedType = detectImageType(bytes);
+  const detectedType = detectDepositImageType(bytes);
   if (!detectedType || detectedType !== file.type) {
     return NextResponse.json(
       { error: 'VALIDATION_ERROR', message: 'That file is not a valid PNG, JPG or WebP image.' },
@@ -104,7 +74,7 @@ export async function POST(
     );
   }
 
-  const objectPath = `${id}/${crypto.randomUUID()}.${EXTENSIONS[detectedType]}`;
+  const objectPath = `${id}/${crypto.randomUUID()}.${DEPOSIT_IMAGE_EXTENSIONS[detectedType]}`;
   const { error: uploadError } = await service.storage
     .from(DEPOSIT_QR_BUCKET)
     .upload(objectPath, bytes, { contentType: detectedType, upsert: false });
