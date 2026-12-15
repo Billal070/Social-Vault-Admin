@@ -13,7 +13,7 @@ import {
   type BinanceCoinRate,
 } from '@/lib/server/binance-rates';
 import {
-  toDepositMethodDto,
+  toDepositMethodDtoWithQr,
   validateDepositMethodTarget,
   type DepositMethodRow,
 } from '@/lib/server/deposit-methods';
@@ -158,6 +158,12 @@ export async function PATCH(
   if (v.manualRateUsd !== undefined) update.manual_rate_usd = v.manualRateUsd;
   if (v.binanceSymbol !== undefined || v.methodType !== undefined) {
     update.binance_symbol = nextBinanceSymbol;
+    // A different pair must never inherit the previous coin's cached price.
+    if (nextBinanceSymbol !== (current.binance_symbol ?? null)) {
+      update.live_rate_usd = null;
+      update.live_rate_fetched_at = null;
+      update.live_rate_error = null;
+    }
   }
   if (v.avgProcessingMinutes !== undefined) {
     update.avg_processing_minutes = v.avgProcessingMinutes;
@@ -225,7 +231,7 @@ export async function PATCH(
   });
 
   return NextResponse.json(
-    { ok: true, data: await toDepositMethodDto(saved) },
+    { ok: true, data: await toDepositMethodDtoWithQr(service, saved) },
     { headers: NO_STORE_HEADERS }
   );
 }

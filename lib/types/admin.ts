@@ -446,6 +446,9 @@ export interface DepositPaymentMethod {
   isEnabled: boolean;
   sortOrder: number;
   updatedAt: string;
+  qrMode: 'auto' | 'custom';
+  qrImagePath: string | null;
+  qrImageUpdatedAt: string | null;
   qrDataUrl: string | null;
 }
 

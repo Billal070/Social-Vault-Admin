@@ -11,6 +11,8 @@ import {
   Save,
   Settings2,
   ShieldCheck,
+  Trash2,
+  UploadCloud,
   Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -309,6 +311,20 @@ function MethodEditor({
   const [sortOrder, setSortOrder] = React.useState(String(method?.sortOrder ?? 0));
   const [confirmTarget, setConfirmTarget] = React.useState(false);
 
+  const [qrMode, setQrMode] = React.useState<'auto' | 'custom'>(method?.qrMode ?? 'auto');
+  const [qrPreview, setQrPreview] = React.useState<string | null>(method?.qrDataUrl ?? null);
+  const [qrFile, setQrFile] = React.useState<{ file: File; previewUrl: string } | null>(null);
+  const [qrBusy, setQrBusy] = React.useState(false);
+  const [qrError, setQrError] = React.useState<string | null>(null);
+  const qrInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(
+    () => () => {
+      if (qrFile?.previewUrl) URL.revokeObjectURL(qrFile.previewUrl);
+    },
+    [qrFile]
+  );
+
   const isBinance = methodType === 'binance_pay';
   const addressError =
     !isBinance && walletAddress ? validateDepositAddress(network, walletAddress) : null;
@@ -354,7 +370,13 @@ function MethodEditor({
     }
 
     const manualRateNumber = Number(manualRate);
-    if (!Number.isFinite(manualRateNumber) || manualRateNumber <= 0) {
+    const manualRateValid = Number.isFinite(manualRateNumber) && manualRateNumber > 0;
+    // A live method still stores a manual fallback, but an invalid manual field
+    // must never block turning Live Rate on.
+    const effectiveManualRate = manualRateValid
+      ? manualRateNumber
+      : (method?.manualRateUsd ?? 1);
+    if ((isBinance || rateSource === 'manual') && !manualRateValid) {
       toast.error('Enter an exchange rate greater than zero.');
       return;
     }
@@ -378,7 +400,7 @@ function MethodEditor({
       maxUsdCents: maxCents,
       avgProcessingMinutes: processing.trim() === '' ? null : Number(processing),
       rateSource: isBinance ? 'manual' : rateSource,
-      manualRateUsd: manualRateNumber,
+      manualRateUsd: effectiveManualRate,
       binanceSymbol: isBinance ? '' : binanceSymbol.trim().toUpperCase(),
       feeType,
       feeFixedUsdCents: feeType === 'fixed' ? fixedCents : 0,
@@ -395,10 +417,100 @@ function MethodEditor({
       : await updateMutation.mutateAsync({ methodId: method.id, input });
 
     if (result.ok) {
-      toast.success(isCreate ? 'Payment method created' : 'Payment method saved');
+      const saved = result.data;
+      const liveRateMissing =
+        saved.methodType === 'crypto' &&
+        saved.rateSource === 'live' &&
+        (saved.liveRateUsd === null || Boolean(saved.liveRateError));
+      if (liveRateMissing) {
+        // The method row is saved, but claiming success would hide that Buyers
+        // cannot get a usable live price yet.
+        toast.warning('Method saved · live rate unavailable', {
+          description:
+            saved.liveRateError ??
+            'Binance did not return a price. The saved pair retries automatically every 5 minutes.',
+        });
+      } else {
+        toast.success(isCreate ? 'Payment method created' : 'Payment method saved');
+      }
       onClose();
     } else {
       toast.error('Method was not saved', { description: result.message });
+    }
+  };
+
+  const handleQrFile = (file: File | undefined) => {
+    setQrError(null);
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setQrError('Use a PNG, JPG or WebP image.');
+      if (qrInputRef.current) qrInputRef.current.value = '';
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setQrError('QR image must be 2 MB or smaller.');
+      if (qrInputRef.current) qrInputRef.current.value = '';
+      return;
+    }
+    setQrFile({ file, previewUrl: URL.createObjectURL(file) });
+    setQrMode('custom');
+  };
+
+  const saveQr = async () => {
+    if (!method || !qrFile || qrBusy) return;
+    setQrBusy(true);
+    setQrError(null);
+    try {
+      const form = new FormData();
+      form.append('file', qrFile.file);
+      const response = await fetch(
+        `/api/admin/deposit-methods/${encodeURIComponent(method.id)}/qr`,
+        { method: 'POST', body: form, credentials: 'same-origin', cache: 'no-store' }
+      );
+      const json = (await response.json().catch(() => ({}))) as {
+        message?: string;
+        data?: DepositPaymentMethod;
+      };
+      if (!response.ok || !json.data) {
+        throw new Error(json.message ?? 'Could not save the QR image.');
+      }
+      setQrPreview(json.data.qrDataUrl);
+      setQrMode(json.data.qrMode);
+      setQrFile(null);
+      if (qrInputRef.current) qrInputRef.current.value = '';
+      toast.success('QR image saved');
+    } catch (error) {
+      setQrError(error instanceof Error ? error.message : 'Could not save the QR image.');
+    } finally {
+      setQrBusy(false);
+    }
+  };
+
+  const removeQr = async () => {
+    if (!method || qrBusy) return;
+    setQrBusy(true);
+    setQrError(null);
+    try {
+      const response = await fetch(
+        `/api/admin/deposit-methods/${encodeURIComponent(method.id)}/qr`,
+        { method: 'DELETE', credentials: 'same-origin', cache: 'no-store' }
+      );
+      const json = (await response.json().catch(() => ({}))) as {
+        message?: string;
+        data?: DepositPaymentMethod;
+      };
+      if (!response.ok || !json.data) {
+        throw new Error(json.message ?? 'Could not remove the QR image.');
+      }
+      setQrPreview(json.data.qrDataUrl);
+      setQrMode('auto');
+      setQrFile(null);
+      if (qrInputRef.current) qrInputRef.current.value = '';
+      toast.success('Custom QR removed · auto-generated QR restored');
+    } catch (error) {
+      setQrError(error instanceof Error ? error.message : 'Could not remove the QR image.');
+    } finally {
+      setQrBusy(false);
     }
   };
 
@@ -501,6 +613,89 @@ function MethodEditor({
               : 'Defaults to the wallet address'
           }
         />
+      </div>
+
+      <div className="space-y-3 rounded-xl border border-border p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <QrCode className="h-4 w-4 text-muted-foreground" />
+          <span className="text-sm font-medium text-foreground">QR code</span>
+          <span className="ml-auto rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+            {qrMode === 'custom' ? 'Custom image' : 'Auto-generated'}
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+          <div className="flex h-[140px] w-[140px] shrink-0 items-center justify-center rounded-xl border border-border bg-white p-1.5">
+            {qrFile?.previewUrl || qrPreview ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={qrFile?.previewUrl ?? qrPreview ?? ''}
+                alt="QR code preview"
+                className="h-full w-full object-contain"
+              />
+            ) : (
+              <span className="px-2 text-center text-[10px] text-muted-foreground">
+                Add a wallet address or QR payload to generate a QR.
+              </span>
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1 space-y-2.5">
+            {method ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => qrInputRef.current?.click()}
+                    disabled={qrBusy}
+                  >
+                    <UploadCloud className="h-3.5 w-3.5" />
+                    {qrMode === 'custom' ? 'Replace image' : 'Upload image'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void saveQr()}
+                    disabled={!qrFile || qrBusy}
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {qrBusy ? 'Saving…' : 'Save QR'}
+                  </Button>
+                  {qrMode === 'custom' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void removeQr()}
+                      disabled={qrBusy}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </Button>
+                  )}
+                </div>
+                <input
+                  ref={qrInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="sr-only"
+                  onChange={(event) => handleQrFile(event.target.files?.[0])}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  PNG, JPG or WebP · up to 2 MB. With no custom image the QR is generated from
+                  the saved address or payload. Buyers see the saved QR in Step 2.
+                </p>
+              </>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                Save this payment method first, then upload a custom QR image.
+              </p>
+            )}
+            {qrError && <p className="text-xs font-medium text-destructive">{qrError}</p>}
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

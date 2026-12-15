@@ -1,6 +1,11 @@
 import QRCode from 'qrcode';
 import type { DepositPaymentMethod } from '@/lib/types/admin';
+import type { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { buildQrPayload, validateDepositAddress } from '@/lib/format/deposit-address';
+
+export const DEPOSIT_QR_BUCKET = 'deposit-qr';
+export const MAX_QR_BYTES = 2 * 1024 * 1024;
+export const ALLOWED_QR_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 export interface DepositMethodRow {
   id: string;
@@ -32,10 +37,14 @@ export interface DepositMethodRow {
   is_enabled: boolean;
   sort_order: number;
   updated_at: string;
+  qr_mode?: string | null;
+  qr_image_path?: string | null;
+  qr_image_updated_at?: string | null;
 }
 
 export async function toDepositMethodDto(
-  row: DepositMethodRow
+  row: DepositMethodRow,
+  qrImageUrl?: string | null
 ): Promise<DepositPaymentMethod> {
   const methodType = row.method_type === 'binance_pay' ? 'binance_pay' : 'crypto';
   const payload = buildQrPayload({
@@ -43,16 +52,21 @@ export async function toDepositMethodDto(
     walletAddress: row.wallet_address,
     methodType,
   });
+  const qrMode = row.qr_mode === 'custom' && row.qr_image_path ? 'custom' : 'auto';
 
-  // A genuine, scannable QR generated from the configured payload/address.
-  const qrDataUrl = payload
-    ? await QRCode.toDataURL(payload, {
-        width: 320,
-        margin: 1,
-        errorCorrectionLevel: 'M',
-        color: { dark: '#0f172a', light: '#ffffff' },
-      })
-    : null;
+  // Custom images are served through short-lived signed URLs; otherwise a
+  // genuine, scannable QR is generated from the configured payload/address.
+  const qrDataUrl =
+    qrMode === 'custom'
+      ? (qrImageUrl ?? null)
+      : payload
+        ? await QRCode.toDataURL(payload, {
+            width: 320,
+            margin: 1,
+            errorCorrectionLevel: 'M',
+            color: { dark: '#0f172a', light: '#ffffff' },
+          })
+        : null;
 
   return {
     id: row.id,
@@ -94,6 +108,9 @@ export async function toDepositMethodDto(
     isEnabled: Boolean(row.is_enabled),
     sortOrder: Number(row.sort_order),
     updatedAt: row.updated_at,
+    qrMode,
+    qrImagePath: row.qr_image_path ?? null,
+    qrImageUpdatedAt: row.qr_image_updated_at ?? null,
     qrDataUrl,
   };
 }
@@ -119,4 +136,22 @@ export function validateDepositMethodTarget(input: {
   }
 
   return validateDepositAddress(input.network ?? '', input.walletAddress);
+}
+
+/**
+ * Builds the Admin DTO, minting a short-lived signed URL for an uploaded QR
+ * image so the private bucket is never exposed publicly.
+ */
+export async function toDepositMethodDtoWithQr(
+  service: ReturnType<typeof createSupabaseServiceClient>,
+  row: DepositMethodRow
+): Promise<DepositPaymentMethod> {
+  let qrImageUrl: string | null = null;
+  if (row.qr_mode === 'custom' && row.qr_image_path) {
+    const { data } = await service.storage
+      .from(DEPOSIT_QR_BUCKET)
+      .createSignedUrl(row.qr_image_path, 3600);
+    qrImageUrl = data?.signedUrl ?? null;
+  }
+  return toDepositMethodDto(row, qrImageUrl);
 }

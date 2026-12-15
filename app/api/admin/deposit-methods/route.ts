@@ -12,7 +12,7 @@ import {
   type BinanceCoinRate,
 } from '@/lib/server/binance-rates';
 import {
-  toDepositMethodDto,
+  toDepositMethodDtoWithQr,
   validateDepositMethodTarget,
   type DepositMethodRow,
 } from '@/lib/server/deposit-methods';
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
   }
 
   const items = await Promise.all(
-    ((data ?? []) as DepositMethodRow[]).map((row) => toDepositMethodDto(row))
+    ((data ?? []) as DepositMethodRow[]).map((row) => toDepositMethodDtoWithQr(service, row))
   );
 
   return NextResponse.json(
@@ -189,7 +189,7 @@ export async function POST(req: NextRequest) {
   });
 
   return NextResponse.json(
-    { ok: true, data: await toDepositMethodDto(saved) },
+    { ok: true, data: await toDepositMethodDtoWithQr(service, saved) },
     { status: 201, headers: NO_STORE_HEADERS }
   );
 }
