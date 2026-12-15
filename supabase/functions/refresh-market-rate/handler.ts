@@ -8,6 +8,7 @@ export interface RateRefreshDeps {
   consumeNonce: (nonce: string, expiresAt: string) => Promise<boolean>;
   fetchBinanceRate: () => Promise<{ rate: number; fetchedAt: string }>;
   recordRate: (rate: number, fetchedAt: string) => Promise<boolean>;
+  refreshCoinRates?: (usdtUsdRate: number) => Promise<unknown>;
   nowSeconds?: () => number;
 }
 
@@ -101,7 +102,18 @@ export async function handleRateRefresh(
   try {
     const { rate, fetchedAt } = await deps.fetchBinanceRate();
     const recorded = await deps.recordRate(rate, fetchedAt);
-    return json({ ok: true, rate, fetchedAt, recorded });
+
+    // Coin-rate refresh is best-effort: the USDT rate has already been stored.
+    let coinRates: unknown = null;
+    if (deps.refreshCoinRates) {
+      try {
+        coinRates = await deps.refreshCoinRates(rate);
+      } catch {
+        coinRates = { error: 'coin_rate_refresh_failed' };
+      }
+    }
+
+    return json({ ok: true, rate, fetchedAt, recorded, coinRates });
   } catch {
     return json({ error: 'rate_refresh_failed' }, 502);
   }

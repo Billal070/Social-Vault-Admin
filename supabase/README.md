@@ -28,6 +28,8 @@ Versions `010`–`012` are reserved for pending storefront, crypto-channel, and 
 
 > **Deposit system (054):** `054_deposit_quotes_fees_and_binance_pay.sql` is additive. It adds Binance Pay, fees, processing times, deposit rate/quote settings, `deposit_quotes`, and the Buyer RPCs `get_public_deposit_config`, `create_deposit_quote`, `submit_deposit_payment`. Apply it before deploying the matching Admin/Buyer release: it revokes direct Buyer `INSERT` on `crypto_deposit_requests`, so older Buyer builds can no longer submit deposits once it runs. The Owner approval/wallet-crediting RPCs are unchanged.
 
+> **Coin rates (055/056):** `055_deposit_min_cents_and_coin_rates.sql` adds the cents-based minimum (`platform_settings.min_crypto_deposit_usd_cents`), per-method manual/live rates with Binance pairs, live-rate staleness, and the service-role `record_coin_live_rate` RPC. `056_fix_deposit_coin_amount_units.sql` corrects the coin amount conversion (cents → dollars → coin). The existing 5-minute `refresh-market-rate` Edge Function also refreshes live coin rates.
+
 ---
 
 ## 2. Controlled Single-Owner Bootstrap
