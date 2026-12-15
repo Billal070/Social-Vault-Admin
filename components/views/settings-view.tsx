@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
 import {
   BackendNoticeLine,
   FieldError,
@@ -32,8 +33,7 @@ import {
 } from '@/lib/schemas/admin';
 import { DEFAULT_UNCONFIGURED_SETTINGS } from '@/lib/services/unconfigured-adapter';
 
-const READINESS_CHECKS = [
-  {
+const READINESS_CHECKS = [  {
     title: 'Secure Payments',
     detail: 'Protected USD wallet balances and checkout.',
   },
@@ -50,6 +50,17 @@ const READINESS_CHECKS = [
     detail: 'Private download links for purchased digital files.',
   },
 ] as const;
+
+/** ISO timestamp -> value accepted by <input type="datetime-local">. */
+function toDateTimeLocal(iso: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
 
 export function SettingsView() {
   const settingsQuery = usePlatformSettingsQuery();
@@ -81,11 +92,19 @@ export function SettingsView() {
       ownerEmail: DEFAULT_UNCONFIGURED_SETTINGS.ownerEmail,
       sessionTimeoutMinutes: DEFAULT_UNCONFIGURED_SETTINGS.sessionTimeoutMinutes,
       optionalTwoFactorEnabled: DEFAULT_UNCONFIGURED_SETTINGS.optionalTwoFactorEnabled,
+      maintenanceMode: DEFAULT_UNCONFIGURED_SETTINGS.maintenanceMode,
+      maintenanceHeading: DEFAULT_UNCONFIGURED_SETTINGS.maintenanceHeading,
+      maintenanceMessage: DEFAULT_UNCONFIGURED_SETTINGS.maintenanceMessage,
+      maintenanceReopensAt: DEFAULT_UNCONFIGURED_SETTINGS.maintenanceReopensAt,
     },
   });
 
   const isConnected = settingsQuery.data?.backendStatus === 'connected';
   const hydratedStamp = settingsQuery.dataUpdatedAt;
+  const maintenanceOn = form.watch('maintenanceMode');
+  const maintenanceHeadingPreview = form.watch('maintenanceHeading');
+  const maintenanceMessagePreview = form.watch('maintenanceMessage');
+  const maintenanceReopensPreview = form.watch('maintenanceReopensAt');
 
   React.useEffect(() => {
     if (isConnected && settingsQuery.data?.settings) {
@@ -110,6 +129,10 @@ export function SettingsView() {
         ownerEmail: s.ownerEmail,
         sessionTimeoutMinutes: s.sessionTimeoutMinutes,
         optionalTwoFactorEnabled: s.optionalTwoFactorEnabled,
+        maintenanceMode: s.maintenanceMode,
+        maintenanceHeading: s.maintenanceHeading,
+        maintenanceMessage: s.maintenanceMessage,
+        maintenanceReopensAt: toDateTimeLocal(s.maintenanceReopensAt),
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -223,6 +246,7 @@ export function SettingsView() {
             <TabsTrigger value="crypto">Crypto Deposits</TabsTrigger>
             <TabsTrigger value="delivery">Sheets & Delivery</TabsTrigger>
             <TabsTrigger value="owner">Owner Security</TabsTrigger>
+            <TabsTrigger value="maintenance">Maintenance</TabsTrigger>
             <TabsTrigger value="readiness">Service Status</TabsTrigger>
           </TabsList>
 
@@ -555,6 +579,111 @@ export function SettingsView() {
                   {revokingSessions ? 'Signing out…' : 'Sign Out Other Sessions'}
                 </Button>
               </div>
+            </div>
+          </TabsContent>
+
+          {/* Maintenance Mode Tab */}
+          <TabsContent value="maintenance">
+            <div className="rounded-xl border border-border bg-card p-6 space-y-5 max-w-2xl">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">
+                  Website Maintenance Mode
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  When enabled, every Buyer-facing page is replaced by one standalone
+                  maintenance notice. The Admin panel, Owner APIs and background order
+                  fulfillment keep running normally.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
+                      maintenanceOn
+                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                        : 'border-border bg-muted text-muted-foreground'
+                    }`}
+                  >
+                    {maintenanceOn ? 'ON' : 'OFF'}
+                  </span>
+                  <div>
+                    <Label htmlFor="set-maintenance" className="text-xs font-medium">
+                      Maintenance Mode
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      {maintenanceOn
+                        ? 'The Buyer website is currently showing the maintenance notice.'
+                        : 'The Buyer website is live and accessible.'}
+                    </p>
+                  </div>
+                </div>
+                <Switch
+                  id="set-maintenance"
+                  checked={maintenanceOn}
+                  onCheckedChange={(checked) => form.setValue('maintenanceMode', checked)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="set-maintenance-heading">Notice Heading</Label>
+                <Input
+                  id="set-maintenance-heading"
+                  {...form.register('maintenanceHeading')}
+                />
+                <FieldError message={form.formState.errors.maintenanceHeading?.message} />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="set-maintenance-message">Notice Message</Label>
+                <Textarea
+                  id="set-maintenance-message"
+                  rows={5}
+                  {...form.register('maintenanceMessage')}
+                />
+                <FieldError message={form.formState.errors.maintenanceMessage?.message} />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="set-maintenance-reopen">
+                  Estimated Reopening (optional)
+                </Label>
+                <Input
+                  id="set-maintenance-reopen"
+                  type="datetime-local"
+                  className="max-w-xs"
+                  {...form.register('maintenanceReopensAt')}
+                />
+                <FieldError message={form.formState.errors.maintenanceReopensAt?.message} />
+                <p className="text-[11px] text-muted-foreground">
+                  Leave empty to hide the reopening time from Buyers.
+                </p>
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-dashed border-border p-4">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Buyer Preview
+                </p>
+                <div className="rounded-lg bg-muted/40 px-4 py-5 text-center">
+                  <p className="font-display text-base font-semibold text-foreground">
+                    {maintenanceHeadingPreview || 'Website Under Maintenance'}
+                  </p>
+                  <p className="mx-auto mt-2 max-w-md whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
+                    {maintenanceMessagePreview || 'Your maintenance message will appear here.'}
+                  </p>
+                  {maintenanceReopensPreview && (
+                    <p className="mt-3 text-[11px] font-medium text-foreground">
+                      Estimated reopening:{' '}
+                      {new Date(maintenanceReopensPreview).toLocaleString()}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <p className="text-[11px] text-muted-foreground">
+                Press <span className="font-medium text-foreground">Save Settings</span> to
+                publish. Buyers see the saved notice immediately, without a code deployment.
+              </p>
             </div>
           </TabsContent>
 

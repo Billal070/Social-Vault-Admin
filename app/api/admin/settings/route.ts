@@ -23,6 +23,12 @@ function mapSettingsRow(row: Record<string, unknown>) {
     ownerEmail: String(row.owner_email ?? ''),
     sessionTimeoutMinutes: Number(row.session_timeout_minutes ?? 60),
     optionalTwoFactorEnabled: Boolean(row.optional_two_factor_enabled),
+    maintenanceMode: Boolean(row.maintenance_mode),
+    maintenanceHeading: String(row.maintenance_heading ?? ''),
+    maintenanceMessage: String(row.maintenance_message ?? ''),
+    maintenanceReopensAt: row.maintenance_reopens_at
+      ? new Date(String(row.maintenance_reopens_at)).toISOString()
+      : '',
   };
 }
 
@@ -97,6 +103,12 @@ export async function PUT(req: NextRequest) {
       owner_email: v.ownerEmail,
       session_timeout_minutes: v.sessionTimeoutMinutes,
       optional_two_factor_enabled: v.optionalTwoFactorEnabled,
+      maintenance_mode: v.maintenanceMode,
+      maintenance_heading: v.maintenanceHeading,
+      maintenance_message: v.maintenanceMessage,
+      maintenance_reopens_at: v.maintenanceReopensAt
+        ? new Date(v.maintenanceReopensAt).toISOString()
+        : null,
       updated_by: auth.owner.userId,
     })
     .eq('id', 1)
@@ -120,6 +132,7 @@ export async function PUT(req: NextRequest) {
     metadata: {
       googleSheetsSyncEnabled: v.googleSheetsSyncEnabled,
       optionalTwoFactorEnabled: v.optionalTwoFactorEnabled,
+      maintenanceMode: v.maintenanceMode,
     },
   });
 

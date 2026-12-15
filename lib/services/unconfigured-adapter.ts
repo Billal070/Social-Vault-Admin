@@ -47,6 +47,11 @@ export const DEFAULT_UNCONFIGURED_SETTINGS: PlatformSettings = {
   ownerEmail: 'owner@socialvault.example',
   sessionTimeoutMinutes: 60,
   optionalTwoFactorEnabled: false,
+  maintenanceMode: false,
+  maintenanceHeading: 'Website Under Maintenance',
+  maintenanceMessage:
+    'We are currently performing scheduled maintenance to improve your experience. We apologize for the inconvenience. Please check back soon.',
+  maintenanceReopensAt: '',
 };
 
 /**

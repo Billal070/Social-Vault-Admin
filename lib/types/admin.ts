@@ -359,6 +359,11 @@ export interface PlatformSettings {
   ownerEmail: string;
   sessionTimeoutMinutes: number;
   optionalTwoFactorEnabled: boolean;
+  maintenanceMode: boolean;
+  maintenanceHeading: string;
+  maintenanceMessage: string;
+  /** ISO timestamp, or '' when no reopening time is configured. */
+  maintenanceReopensAt: string;
 }
 
 export interface AnalyticsRangeParams {

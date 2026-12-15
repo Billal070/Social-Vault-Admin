@@ -252,6 +252,25 @@ export const platformSettingsSchema = z.object({
     .min(15)
     .max(1440),
   optionalTwoFactorEnabled: z.boolean(),
+  maintenanceMode: z.boolean(),
+  maintenanceHeading: z
+    .string()
+    .trim()
+    .min(3, 'Maintenance heading is required.')
+    .max(120, 'Keep the heading under 120 characters.'),
+  maintenanceMessage: z
+    .string()
+    .trim()
+    .min(10, 'Write a short maintenance message.')
+    .max(1000, 'Keep the message under 1000 characters.'),
+  maintenanceReopensAt: z
+    .string()
+    .trim()
+    .max(40)
+    .refine(
+      (value) => value === '' || !Number.isNaN(new Date(value).getTime()),
+      'Enter a valid reopening date and time.'
+    ),
 });
 
 export type PlatformSettingsFormValues = z.infer<typeof platformSettingsSchema>;
