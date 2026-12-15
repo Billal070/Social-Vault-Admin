@@ -91,6 +91,26 @@ export interface Product {
   deliveryTemplateSheetTitle?: string | null;
 }
 
+/** Storefront media for a product. Display-only; never used by checkout or delivery. */
+export interface ProductImage {
+  id: string;
+  productId: string;
+  storagePath: string;
+  altText: string;
+  sortOrder: number;
+  isPrimary: boolean;
+  url: string | null;
+  createdAt: string;
+}
+
+export interface ProductSpec {
+  id: string;
+  productId: string;
+  label: string;
+  value: string;
+  sortOrder: number;
+}
+
 export type StockAdjustmentSource = 'initial' | 'manual' | 'checkout' | 'refund' | 'restore';
 
 export interface StockAdjustment {

@@ -16,11 +16,10 @@ export const productFormSchema = z.object({
     .trim()
     .min(2, 'Specify a platform name (e.g., Facebook).')
     .max(60),
-  categoryName: z
+  categoryId: z
     .string()
     .trim()
-    .min(2, 'Specify a category (e.g., Facebook Aged Accounts).')
-    .max(80),
+    .uuid('Select an available category.'),
   priceUsd: z
     .string()
     .trim()

@@ -3,7 +3,20 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { History, Package, Pencil, Plus } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  History,
+  Image as ImageIcon,
+  ListChecks,
+  Loader2,
+  Package,
+  Pencil,
+  Plus,
+  Star,
+  Trash2,
+  UploadCloud,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,7 +61,54 @@ import {
   type ProductFormValues,
 } from '@/lib/schemas/admin';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
-import type { Product, ProductStatus } from '@/lib/types/admin';
+import type { Product, ProductImage, ProductStatus } from '@/lib/types/admin';
+
+const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_SPEC_ROWS = 40;
+
+interface StagedImage {
+  key: string;
+  file: File;
+  previewUrl: string;
+}
+
+interface SpecRow {
+  key: string;
+  label: string;
+  value: string;
+}
+
+function newSpecRow(label = '', value = ''): SpecRow {
+  return { key: crypto.randomUUID(), label, value };
+}
+
+/** Multipart upload with real byte progress (fetch cannot report upload progress). */
+function uploadWithProgress(
+  url: string,
+  form: FormData,
+  onProgress: (percent: number) => void
+): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.onload = () => {
+      let json: Record<string, unknown> = {};
+      try {
+        json = JSON.parse(xhr.responseText) as Record<string, unknown>;
+      } catch {
+        json = {};
+      }
+      resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, json });
+    };
+    xhr.onerror = () => resolve({ ok: false, status: 0, json: {} });
+    xhr.send(form);
+  });
+}
 
 const STATUS_OPTIONS: { label: string; value: ProductStatus | 'all' }[] = [
   { label: 'All', value: 'all' },
@@ -72,7 +132,7 @@ const DEFAULT_VALUES: ProductFormValues = {
   title: '',
   slug: '',
   platformName: 'Facebook',
-  categoryName: '',
+  categoryId: '',
   priceUsd: '',
   fulfillmentMode: 'credential_vault',
   warrantyHours: 24,
@@ -103,6 +163,32 @@ export function ProductsView() {
   const [stockDelta, setStockDelta] = React.useState('');
   const [stockReason, setStockReason] = React.useState('');
 
+  // Product media (images + specifications) - display content only.
+  const [productImages, setProductImages] = React.useState<ProductImage[]>([]);
+  const [stagedImages, setStagedImages] = React.useState<StagedImage[]>([]);
+  const [specRows, setSpecRows] = React.useState<SpecRow[]>([newSpecRow()]);
+  const [specsTouched, setSpecsTouched] = React.useState(false);
+  const [contentLoading, setContentLoading] = React.useState(false);
+  const [contentError, setContentError] = React.useState<string | null>(null);
+  const [imageBusy, setImageBusy] = React.useState(false);
+  const [imageProgress, setImageProgress] = React.useState<{
+    label: string;
+    percent: number;
+  } | null>(null);
+  const [imageError, setImageError] = React.useState<string | null>(null);
+  const [replacingImageId, setReplacingImageId] = React.useState<string | null>(null);
+  const imageInputRef = React.useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = React.useRef<HTMLInputElement | null>(null);
+  const stagedImagesRef = React.useRef<StagedImage[]>([]);
+  stagedImagesRef.current = stagedImages;
+
+  React.useEffect(
+    () => () => {
+      for (const image of stagedImagesRef.current) URL.revokeObjectURL(image.previewUrl);
+    },
+    []
+  );
+
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const { data, isPending } = useProductsQuery({ search, status });
   const categoriesQuery = useCategoriesQuery({});
@@ -121,6 +207,12 @@ export function ProductsView() {
     setEditingProduct(null);
     setStockDelta('');
     setStockReason('');
+    setProductImages([]);
+    setStagedImages([]);
+    setSpecRows([newSpecRow()]);
+    setSpecsTouched(false);
+    setContentError(null);
+    setImageError(null);
     form.reset(DEFAULT_VALUES);
     setDrawerOpen(true);
   };
@@ -129,11 +221,17 @@ export function ProductsView() {
     setEditingProduct(product);
     setStockDelta('');
     setStockReason('');
+    setProductImages([]);
+    setStagedImages([]);
+    setSpecRows([]);
+    setSpecsTouched(false);
+    setContentError(null);
+    setImageError(null);
     form.reset({
       title: product.title,
       slug: product.slug,
       platformName: product.platformName,
-      categoryName: product.categoryName,
+      categoryId: product.categoryId,
       priceUsd: (product.priceUsdCents / 100).toFixed(2),
       fulfillmentMode: product.fulfillmentMode,
       warrantyHours: product.warrantyHours,
@@ -146,6 +244,314 @@ export function ProductsView() {
       deliveryTypeId: product.deliveryTypeId ?? '',
     });
     setDrawerOpen(true);
+    void loadProductContent(product.id);
+  };
+
+  const loadProductContent = async (productId: string) => {
+    setContentLoading(true);
+    setContentError(null);
+    try {
+      const response = await fetch(`/api/admin/products/${encodeURIComponent(productId)}/content`, {
+        cache: 'no-store',
+      });
+      const json = (await response.json().catch(() => ({}))) as {
+        images?: ProductImage[];
+        specs?: Array<{ id: string; label: string; value: string }>;
+        message?: string;
+      };
+      if (!response.ok) {
+        throw new Error(json.message ?? 'Could not load product media.');
+      }
+      setProductImages(json.images ?? []);
+      setSpecRows(
+        (json.specs ?? []).map((spec) => ({
+          key: spec.id,
+          label: spec.label,
+          value: spec.value,
+        }))
+      );
+      setSpecsTouched(false);
+    } catch (error) {
+      setContentError(
+        error instanceof Error ? error.message : 'Could not load product media.'
+      );
+    } finally {
+      setContentLoading(false);
+    }
+  };
+
+  const validateImageFile = (file: File): string | null => {
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      return `${file.name}: use a PNG, JPG or WebP image.`;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      return `${file.name}: each image must be 2 MB or smaller.`;
+    }
+    return null;
+  };
+
+  /** New products stage files locally; they upload right after the product exists. */
+  const handleSelectImages = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setImageError(null);
+    if (editingProduct) {
+      void uploadImages(Array.from(files));
+      return;
+    }
+    const next: StagedImage[] = [];
+    for (const file of Array.from(files)) {
+      const problem = validateImageFile(file);
+      if (problem) {
+        setImageError(problem);
+        continue;
+      }
+      next.push({
+        key: crypto.randomUUID(),
+        file,
+        previewUrl: URL.createObjectURL(file),
+      });
+    }
+    setStagedImages((prev) => [...prev, ...next]);
+    if (imageInputRef.current) imageInputRef.current.value = '';
+  };
+
+  const uploadImages = async (files: File[]) => {
+    if (!editingProduct || files.length === 0) return;
+    setImageBusy(true);
+    setImageError(null);
+    let uploaded = 0;
+    for (const [index, file] of files.entries()) {
+      const problem = validateImageFile(file);
+      if (problem) {
+        setImageError(problem);
+        continue;
+      }
+      const form = new FormData();
+      form.append('file', file);
+      const result = await uploadWithProgress(
+        `/api/admin/products/${editingProduct.id}/images`,
+        form,
+        (percent) =>
+          setImageProgress({
+            label: `Uploading ${index + 1} of ${files.length}`,
+            percent,
+          })
+      );
+      if (!result.ok) {
+        setImageError((result.json.message as string) ?? 'Upload failed.');
+        continue;
+      }
+      uploaded += 1;
+      setProductImages((prev) => [...prev, result.json.data as ProductImage]);
+    }
+    setImageProgress(null);
+    setImageBusy(false);
+    if (uploaded > 0) toast.success(`${uploaded} image${uploaded === 1 ? '' : 's'} uploaded`);
+    if (imageInputRef.current) imageInputRef.current.value = '';
+  };
+
+  const applyGalleryOrder = async (images: ProductImage[], primaryId: string) => {
+    if (!editingProduct) return;
+    setImageBusy(true);
+    setImageError(null);
+    try {
+      const response = await fetch(
+        `/api/admin/products/${encodeURIComponent(editingProduct.id)}/images`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderedIds: images.map((image) => image.id), primaryId }),
+        }
+      );
+      const json = (await response.json().catch(() => ({}))) as {
+        data?: ProductImage[];
+        message?: string;
+      };
+      if (!response.ok || !json.data) {
+        throw new Error(json.message ?? 'Could not update the gallery.');
+      }
+      setProductImages(json.data);
+    } catch (error) {
+      setImageError(error instanceof Error ? error.message : 'Could not update the gallery.');
+    } finally {
+      setImageBusy(false);
+    }
+  };
+
+  const setCoverImage = (imageId: string) =>
+    void applyGalleryOrder(productImages, imageId);
+
+  const moveImage = (imageId: string, direction: -1 | 1) => {
+    const index = productImages.findIndex((image) => image.id === imageId);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= productImages.length) return;
+    const next = [...productImages];
+    [next[index], next[target]] = [next[target], next[index]];
+    const primaryId =
+      productImages.find((image) => image.isPrimary)?.id ?? next[0]?.id ?? '';
+    void applyGalleryOrder(next, primaryId);
+  };
+
+  const removeImage = async (imageId: string) => {
+    if (!editingProduct) return;
+    setImageBusy(true);
+    setImageError(null);
+    try {
+      const response = await fetch(
+        `/api/admin/products/${encodeURIComponent(editingProduct.id)}/images/${encodeURIComponent(imageId)}`,
+        { method: 'DELETE' }
+      );
+      const json = (await response.json().catch(() => ({}))) as { message?: string };
+      if (!response.ok) throw new Error(json.message ?? 'Could not remove the image.');
+      setProductImages((prev) => {
+        const wasPrimary = prev.find((image) => image.id === imageId)?.isPrimary ?? false;
+        const next = prev.filter((image) => image.id !== imageId);
+        // The API promotes the next image; mirror that so the cover badge stays accurate.
+        if (wasPrimary && next.length > 0) next[0] = { ...next[0], isPrimary: true };
+        return next;
+      });
+      toast.success('Image removed');
+    } catch (error) {
+      setImageError(error instanceof Error ? error.message : 'Could not remove the image.');
+    } finally {
+      setImageBusy(false);
+    }
+  };
+
+  const handleReplaceFile = async (file: File | undefined) => {
+    if (!file || !editingProduct || !replacingImageId) return;
+    const problem = validateImageFile(file);
+    if (problem) {
+      setImageError(problem);
+      return;
+    }
+    setImageBusy(true);
+    setImageError(null);
+    const form = new FormData();
+    form.append('file', file);
+    const result = await uploadWithProgress(
+      `/api/admin/products/${editingProduct.id}/images/${replacingImageId}`,
+      form,
+      (percent) => setImageProgress({ label: 'Replacing image', percent })
+    );
+    if (result.ok && result.json.data) {
+      const replaced = result.json.data as ProductImage;
+      setProductImages((prev) =>
+        prev.map((image) => (image.id === replaced.id ? replaced : image))
+      );
+      toast.success('Image replaced');
+    } else {
+      setImageError((result.json.message as string) ?? 'Could not replace the image.');
+    }
+    setImageProgress(null);
+    setImageBusy(false);
+    setReplacingImageId(null);
+    if (replaceInputRef.current) replaceInputRef.current.value = '';
+  };
+
+  const removeStagedImage = (key: string) => {
+    setStagedImages((prev) => {
+      const target = prev.find((image) => image.key === key);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((image) => image.key !== key);
+    });
+  };
+
+  const moveStagedImage = (key: string, direction: -1 | 1) => {
+    setStagedImages((prev) => {
+      const index = prev.findIndex((image) => image.key === key);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
+  const updateSpecRow = (key: string, patch: Partial<Pick<SpecRow, 'label' | 'value'>>) => {
+    setSpecsTouched(true);
+    setSpecRows((prev) =>
+      prev.map((row) => (row.key === key ? { ...row, ...patch } : row))
+    );
+  };
+
+  const moveSpecRow = (key: string, direction: -1 | 1) => {
+    setSpecsTouched(true);
+    setSpecRows((prev) => {
+      const index = prev.findIndex((row) => row.key === key);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
+  const removeSpecRow = (key: string) => {
+    setSpecsTouched(true);
+    setSpecRows((prev) => prev.filter((row) => row.key !== key));
+  };
+
+  const saveSpecs = async (productId: string): Promise<string | null> => {
+    const cleaned = specRows
+      .map((row) => ({ label: row.label.trim(), value: row.value.trim() }))
+      .filter((row) => row.label || row.value);
+
+    const incomplete = cleaned.find((row) => !row.label || !row.value);
+    if (incomplete) {
+      return 'Every specification needs both a label and a value.';
+    }
+
+    const response = await fetch(
+      `/api/admin/products/${encodeURIComponent(productId)}/specs`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ specs: cleaned }),
+      }
+    );
+    const json = (await response.json().catch(() => ({}))) as {
+      specs?: Array<{ id: string; label: string; value: string }>;
+      message?: string;
+    };
+    if (!response.ok) {
+      return json.message ?? 'Could not save specifications.';
+    }
+    setSpecRows(
+      (json.specs ?? []).map((spec) => ({
+        key: spec.id,
+        label: spec.label,
+        value: spec.value,
+      }))
+    );
+    setSpecsTouched(false);
+    return null;
+  };
+
+  const uploadStagedImages = async (productId: string): Promise<number> => {
+    const files = stagedImages.map((image) => image.file);
+    if (files.length === 0) return 0;
+    setImageBusy(true);
+    let uploaded = 0;
+    for (const [index, file] of files.entries()) {
+      const form = new FormData();
+      form.append('file', file);
+      const result = await uploadWithProgress(
+        `/api/admin/products/${productId}/images`,
+        form,
+        (percent) =>
+          setImageProgress({ label: `Uploading ${index + 1} of ${files.length}`, percent })
+      );
+      if (result.ok) uploaded += 1;
+    }
+    setImageProgress(null);
+    setImageBusy(false);
+    for (const image of stagedImages) URL.revokeObjectURL(image.previewUrl);
+    setStagedImages([]);
+    if (uploaded > 0) {
+      toast.success(`${uploaded} image${uploaded === 1 ? '' : 's'} uploaded`);
+    }
+    return files.length - uploaded;
   };
 
   const handleTitleChange = (value: string) => {
@@ -161,6 +567,24 @@ export function ProductsView() {
       : await createMutation.mutateAsync(values);
 
     if (result.ok) {
+      const productId = editingProduct?.id ?? result.data?.id;
+      if (productId) {
+        if (!editingProduct) {
+          const failedUploads = await uploadStagedImages(productId);
+          if (failedUploads > 0) {
+            toast.error(`${failedUploads} image(s) could not be uploaded. Open the product to retry.`);
+          }
+        }
+        const hasSpecs = specRows.some((row) => row.label.trim() || row.value.trim());
+        if (specsTouched || (!editingProduct && hasSpecs)) {
+          const specsError = await saveSpecs(productId);
+          if (specsError) {
+            toast.error('Product saved, but specifications were not saved', {
+              description: specsError,
+            });
+          }
+        }
+      }
       toast.success(editingProduct ? 'Product listing updated' : 'Product listing created');
       form.reset(DEFAULT_VALUES);
       setEditingProduct(null);
@@ -221,6 +645,7 @@ export function ProductsView() {
   const deliveryEnabled = form.watch('deliveryEnabled') ?? false;
   const deliveryTypeId = form.watch('deliveryTypeId') ?? '';
   const deliveryTypes = deliveryTypesQuery.data?.items ?? [];
+  const categories = categoriesQuery.data?.items ?? [];
   const selectedDeliveryType =
     deliveryTypes.find((deliveryType) => deliveryType.id === deliveryTypeId) ?? null;
 
@@ -379,18 +804,34 @@ export function ProductsView() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="product-category">Category</Label>
-                <Input
-                  id="product-category"
-                  list="product-category-suggestions"
-                  placeholder="e.g., Facebook Business Managers"
-                  {...form.register('categoryName')}
-                />
-                <datalist id="product-category-suggestions">
-                  {categoriesQuery.data?.items.map((cat) => (
-                    <option key={cat.id} value={cat.name} />
-                  ))}
-                </datalist>
-                <FieldError message={form.formState.errors.categoryName?.message} />
+                <Select
+                  value={form.watch('categoryId')}
+                  onValueChange={(value) =>
+                    form.setValue('categoryId', value, { shouldValidate: true })
+                  }
+                >
+                  <SelectTrigger id="product-category" aria-label="Category">
+                    <SelectValue placeholder="Select a category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.length === 0 ? (
+                      <SelectItem value="__none" disabled>
+                        No categories configured
+                      </SelectItem>
+                    ) : (
+                      categories.map((cat) => (
+                        <SelectItem key={cat.id} value={cat.id}>
+                          {cat.name} · {cat.platformName}
+                          {cat.isVisible ? '' : ' (hidden)'}
+                        </SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground">
+                  Categories are created and edited in Categories &amp; Platforms.
+                </p>
+                <FieldError message={form.formState.errors.categoryId?.message} />
               </div>
 
               <div className="space-y-1.5">
@@ -669,6 +1110,320 @@ export function ProductsView() {
                 </div>
               </>
             )}
+
+            {/* Product images */}
+            <div className="space-y-3 rounded-xl border border-border p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ImageIcon className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm font-medium text-foreground">Product images</span>
+                </div>
+                <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                  {editingProduct
+                    ? `${productImages.length} saved`
+                    : `${stagedImages.length} selected`}
+                </span>
+              </div>
+
+              {editingProduct && contentLoading && (
+                <p className="text-xs text-muted-foreground">Loading images…</p>
+              )}
+
+              {editingProduct && productImages.length > 0 && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {productImages.map((image, index) => (
+                    <div
+                      key={image.id}
+                      className="overflow-hidden rounded-lg border border-border bg-white"
+                    >
+                      <div className="relative aspect-[4/3]">
+                        {image.url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={image.url}
+                            alt={image.altText || 'Product image'}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full items-center justify-center text-[10px] text-muted-foreground">
+                            No preview
+                          </div>
+                        )}
+                        {image.isPrimary && (
+                          <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded bg-primary px-1.5 py-0.5 text-[9px] font-bold text-primary-foreground">
+                            <Star className="h-2.5 w-2.5 fill-current" />
+                            Cover
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-1 border-t border-border bg-card px-1.5 py-1">
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            aria-label="Move image up"
+                            disabled={index === 0 || imageBusy}
+                            onClick={() => moveImage(image.id, -1)}
+                            className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Move image down"
+                            disabled={index === productImages.length - 1 || imageBusy}
+                            onClick={() => moveImage(image.id, 1)}
+                            className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3 w-3" />
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-0.5">
+                          {!image.isPrimary && (
+                            <button
+                              type="button"
+                              title="Set as cover"
+                              aria-label="Set as cover image"
+                              disabled={imageBusy}
+                              onClick={() => setCoverImage(image.id)}
+                              className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                            >
+                              <Star className="h-3 w-3" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            title="Replace image"
+                            aria-label="Replace image"
+                            disabled={imageBusy}
+                            onClick={() => {
+                              setReplacingImageId(image.id);
+                              replaceInputRef.current?.click();
+                            }}
+                            className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                          >
+                            <UploadCloud className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Remove image"
+                            aria-label="Remove image"
+                            disabled={imageBusy}
+                            onClick={() => void removeImage(image.id)}
+                            className="rounded p-1 text-destructive hover:opacity-80 disabled:opacity-30"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!editingProduct && stagedImages.length > 0 && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {stagedImages.map((image, index) => (
+                    <div
+                      key={image.key}
+                      className="overflow-hidden rounded-lg border border-border bg-white"
+                    >
+                      <div className="relative aspect-[4/3]">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={image.previewUrl}
+                          alt={image.file.name}
+                          className="h-full w-full object-cover"
+                        />
+                        {index === 0 && (
+                          <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded bg-primary px-1.5 py-0.5 text-[9px] font-bold text-primary-foreground">
+                            <Star className="h-2.5 w-2.5 fill-current" />
+                            Cover
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-1 border-t border-border bg-card px-1.5 py-1">
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            aria-label="Move image up"
+                            disabled={index === 0}
+                            onClick={() => moveStagedImage(image.key, -1)}
+                            className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Move image down"
+                            disabled={index === stagedImages.length - 1}
+                            onClick={() => moveStagedImage(image.key, 1)}
+                            className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3 w-3" />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Remove image"
+                          onClick={() => removeStagedImage(image.key)}
+                          className="rounded p-1 text-destructive hover:opacity-80"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={imageBusy}
+                  onClick={() => imageInputRef.current?.click()}
+                >
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  Add images
+                </Button>
+                {imageProgress && (
+                  <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    {imageProgress.label} · {imageProgress.percent}%
+                  </span>
+                )}
+              </div>
+
+              {imageProgress && (
+                <div
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                  role="progressbar"
+                  aria-valuenow={imageProgress.percent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${imageProgress.percent}%` }}
+                  />
+                </div>
+              )}
+
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                multiple
+                className="sr-only"
+                onChange={(event) => handleSelectImages(event.target.files)}
+              />
+              <input
+                ref={replaceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                onChange={(event) => void handleReplaceFile(event.target.files?.[0])}
+              />
+
+              <p className="text-[11px] text-muted-foreground">
+                PNG, JPG or WebP · up to 2 MB each. The cover image is used on product cards; every
+                image appears in the product gallery.
+              </p>
+              {imageError && <p className="text-xs font-medium text-destructive">{imageError}</p>}
+              {contentError && (
+                <p className="text-xs font-medium text-destructive">{contentError}</p>
+              )}
+            </div>
+
+            {/* Specifications */}
+            <div className="space-y-3 rounded-xl border border-border p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ListChecks className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm font-medium text-foreground">Specifications</span>
+                </div>
+                <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                  {specRows.length} / {MAX_SPEC_ROWS}
+                </span>
+              </div>
+
+              {specRows.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No specifications yet. The Buyer specifications card stays hidden until at least
+                  one is added.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {specRows.map((row, index) => (
+                    <div key={row.key} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <Input
+                        aria-label={`Specification ${index + 1} label`}
+                        placeholder="Label (e.g., Country)"
+                        value={row.label}
+                        maxLength={60}
+                        onChange={(event) =>
+                          updateSpecRow(row.key, { label: event.target.value })
+                        }
+                        className="sm:w-44"
+                      />
+                      <Input
+                        aria-label={`Specification ${index + 1} value`}
+                        placeholder="Value (e.g., USA)"
+                        value={row.value}
+                        maxLength={500}
+                        onChange={(event) =>
+                          updateSpecRow(row.key, { value: event.target.value })
+                        }
+                        className="flex-1"
+                      />
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          aria-label="Move specification up"
+                          disabled={index === 0}
+                          onClick={() => moveSpecRow(row.key, -1)}
+                          className="rounded p-1.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Move specification down"
+                          disabled={index === specRows.length - 1}
+                          onClick={() => moveSpecRow(row.key, 1)}
+                          className="rounded p-1.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Remove specification"
+                          onClick={() => removeSpecRow(row.key)}
+                          className="rounded p-1.5 text-destructive hover:opacity-80"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={specRows.length >= MAX_SPEC_ROWS}
+                onClick={() => {
+                  setSpecsTouched(true);
+                  setSpecRows((prev) => [...prev, newSpecRow()]);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add specification
+              </Button>
+            </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="product-buyer-summary">

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { productFormSchema } from '@/lib/schemas/admin';
-import { parseUsdToCents, toSlug } from '@/lib/format/currency';
+import { parseUsdToCents } from '@/lib/format/currency';
 import { NO_STORE_HEADERS, requireOwnerSession } from '@/lib/server/auth';
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 import { extractRequestIp, writeAuditLog } from '@/lib/server/audit';
@@ -60,54 +60,23 @@ export async function PATCH(
     );
   }
 
-  const catSlug = toSlug(v.categoryName);
-  let categoryId: string | null = null;
+  // Resolve the selected category by its real database ID. Categories are
+  // created and edited only in Category Management, never from this form.
+  const { data: selectedCategory } = await service
+    .from('categories')
+    .select('id, name')
+    .eq('id', v.categoryId)
+    .maybeSingle();
 
-  if (catSlug) {
-    const { data: bySlug } = await service
-      .from('categories')
-      .select('id')
-      .eq('slug', catSlug)
-      .maybeSingle();
-    if (bySlug?.id) {
-      categoryId = bySlug.id as string;
-    }
+  if (!selectedCategory) {
+    return NextResponse.json(
+      { error: 'VALIDATION_ERROR', message: 'Select an available category.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
   }
 
-  if (!categoryId) {
-    const { data: byName } = await service
-      .from('categories')
-      .select('id')
-      .ilike('name', v.categoryName)
-      .limit(1)
-      .maybeSingle();
-    if (byName?.id) {
-      categoryId = byName.id as string;
-    }
-  }
-
-  if (!categoryId) {
-    const { data: createdCat, error: catErr } = await service
-      .from('categories')
-      .insert({
-        name: v.categoryName,
-        slug: catSlug || `cat-${Date.now()}`,
-        platform_name: v.platformName,
-        description: `${v.platformName} digital inventory category`,
-        default_credential_template: 'fb-standard-4',
-        is_visible: true,
-      })
-      .select('id')
-      .single();
-
-    if (catErr || !createdCat?.id) {
-      return NextResponse.json(
-        { error: 'DB_ERROR', message: catErr?.message ?? 'Failed to resolve category.' },
-        { status: 400, headers: NO_STORE_HEADERS }
-      );
-    }
-    categoryId = createdCat.id as string;
-  }
+  const categoryId = selectedCategory.id as string;
+  const categoryName = selectedCategory.name as string;
 
   const { data: existing, error: existingErr } = await service
     .from('products')
@@ -203,7 +172,7 @@ export async function PATCH(
         title: product.title,
         slug: product.slug,
         categoryId,
-        categoryName: v.categoryName,
+        categoryName,
         platformName: product.platform_name,
         priceUsdCents,
         fulfillmentMode: product.fulfillment_mode,
