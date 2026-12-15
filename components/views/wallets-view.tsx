@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { AlertTriangle, Coins, Plus, ShieldCheck, Wallet } from 'lucide-react';
+import { AlertTriangle, Check, Coins, Copy, ExternalLink, Eye, Plus, ShieldCheck, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -28,6 +28,7 @@ import {
   SegmentedFilter,
 } from '@/components/admin/shared';
 import {
+  useCryptoDepositDetailQuery,
   useCryptoDepositsQuery,
   useReviewCryptoDepositMutation,
   useWalletAdjustmentMutation,
@@ -48,6 +49,7 @@ const DEPOSIT_STATUS_OPTIONS: { label: string; value: CryptoDepositStatus | 'all
   { label: 'Approved', value: 'approved' },
   { label: 'Rejected', value: 'rejected' },
   { label: 'Flagged', value: 'flagged' },
+  { label: 'Cancelled', value: 'cancelled' },
 ];
 
 const LEDGER_TYPE_OPTIONS: { label: string; value: WalletTransactionType | 'all' }[] = [
@@ -66,7 +68,7 @@ const DEPOSIT_COLUMNS = [
   { key: 'usdAmount', label: 'USD Credit Value', align: 'right' as const },
   { key: 'status', label: 'Verification' },
   { key: 'submittedAt', label: 'Submitted' },
-  { key: 'actions', label: 'Review', align: 'right' as const },
+  { key: 'actions', label: 'Actions', align: 'right' as const },
 ];
 
 const LEDGER_COLUMNS = [
@@ -77,6 +79,85 @@ const LEDGER_COLUMNS = [
   { key: 'balance', label: 'Balance After (USD)', align: 'right' as const },
   { key: 'createdAt', label: 'Timestamp' },
 ];
+
+const DEPOSIT_STATUS_BADGE: Record<
+  CryptoDepositStatus,
+  { label: string; className: string }
+> = {
+  pending_review: {
+    label: 'Pending',
+    className: 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  },
+  flagged: {
+    label: 'Processing',
+    className: 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  },
+  approved: {
+    label: 'Approved',
+    className:
+      'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+  },
+  rejected: {
+    label: 'Rejected',
+    className: 'border-destructive/40 bg-destructive/10 text-destructive',
+  },
+  cancelled: {
+    label: 'Cancelled',
+    className: 'border-border bg-muted text-muted-foreground',
+  },
+};
+
+/** One read-only detail line; empty values disappear instead of showing placeholders. */
+function DetailRow({
+  label,
+  value,
+  mono,
+  tone,
+  copyKey,
+  copiedKey,
+  onCopy,
+}: {
+  label: string;
+  value: string | number | null | undefined;
+  mono?: boolean;
+  tone?: string;
+  copyKey?: string;
+  copiedKey?: string | null;
+  onCopy?: (key: string, value: string) => void;
+}) {
+  if (value === null || value === undefined || value === '') return null;
+  const text = String(value);
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+      <span className="text-muted-foreground">{label}</span>
+      <span
+        className={`flex min-w-0 items-center gap-1 text-right ${mono ? 'font-mono' : ''} ${tone ?? ''}`}
+      >
+        <span className="break-all">{text}</span>
+        {copyKey && onCopy && (
+          <button
+            type="button"
+            onClick={() => onCopy(copyKey, text)}
+            aria-label={`Copy ${label}`}
+            className="shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+          >
+            {copiedKey === copyKey ? (
+              <Check className="h-3 w-3 text-emerald-600" />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function formatDateTime(value?: string | null): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
+}
 
 export function WalletsView() {
   const [depositSearch, setDepositSearch] = React.useState('');
@@ -93,6 +174,12 @@ export function WalletsView() {
   const [approvedUsd, setApprovedUsd] = React.useState('');
   const [ownerNote, setOwnerNote] = React.useState('');
 
+  // Read-only View modal state
+  const [viewDepositId, setViewDepositId] = React.useState<string | null>(null);
+  const [viewProofUrl, setViewProofUrl] = React.useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
+  const copyTimerRef = React.useRef<number | null>(null);
+
   const previewSkeletons = useWorkspaceStore((state) => state.previewSkeletons);
   const depositsQuery = useCryptoDepositsQuery({
     search: depositSearch,
@@ -104,6 +191,18 @@ export function WalletsView() {
   });
   const adjustmentMutation = useWalletAdjustmentMutation();
   const reviewMutation = useReviewCryptoDepositMutation();
+  const depositDetailQuery = useCryptoDepositDetailQuery(viewDepositId);
+  const depositDetail = depositDetailQuery.data ?? null;
+  const viewBadge = depositDetail ? DEPOSIT_STATUS_BADGE[depositDetail.status] : null;
+  const viewMethodLabel = depositDetail
+    ? depositDetail.network === 'BINANCE_PAY'
+      ? 'Binance Pay'
+      : `${depositDetail.cryptoAsset} · ${
+          (depositDetail.paymentMethodSnapshot?.networkDisplayName as string | undefined) ||
+          depositDetail.network
+        }`
+    : null;
+  const viewProofIsImage = /\.(png|jpe?g|webp)$/i.test(depositDetail?.proofStoragePath ?? '');
 
   const isConnected = depositsQuery.data?.meta.backendStatus === 'connected';
 
@@ -155,6 +254,54 @@ export function WalletsView() {
       return;
     }
     window.open(json.data.signedUrl, '_blank', 'noopener');
+  };
+
+  React.useEffect(
+    () => () => {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    },
+    []
+  );
+
+  const handleCopy = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedKey(null), 1500);
+    } catch {
+      toast.error('Could not copy to clipboard');
+    }
+  };
+
+  const handleLoadViewProof = async (depositId: string) => {
+    setViewProofUrl(null);
+    const response = await fetch(`/api/admin/wallets/deposits/${depositId}/proof`, {
+      method: 'POST',
+      cache: 'no-store',
+    });
+    const json = (await response.json().catch(() => ({}))) as {
+      data?: { signedUrl?: string };
+      message?: string;
+    };
+    if (!response.ok || !json.data?.signedUrl) {
+      toast.error('Proof unavailable', { description: json.message });
+      return;
+    }
+    setViewProofUrl(json.data.signedUrl);
+  };
+
+  const handleOpenView = (dep: CryptoDepositRequest) => {
+    setViewDepositId(dep.id);
+    setViewProofUrl(null);
+    setCopiedKey(null);
+    if (dep.proofStoragePath) void handleLoadViewProof(dep.id);
+  };
+
+  const handleCloseView = () => {
+    setViewDepositId(null);
+    setViewProofUrl(null);
+    setCopiedKey(null);
   };
 
   const handleConfirmReview = async () => {
@@ -293,10 +440,10 @@ export function WalletsView() {
                   </div>
                 </TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground">
-                  {truncateHash(dep.txHash)}
+                  {dep.txHash ? truncateHash(dep.txHash) : '—'}
                 </TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground">
-                  {truncateHash(dep.destinationAddress)}
+                  {dep.destinationAddress ? truncateHash(dep.destinationAddress) : '—'}
                 </TableCell>
                 <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
                   {formatUsdCents(
@@ -312,17 +459,30 @@ export function WalletsView() {
                   {new Date(dep.submittedAt).toLocaleDateString()}
                 </TableCell>
                 <TableCell className="text-right">
-                  {(dep.status === 'pending_review' || dep.status === 'flagged') && (
+                  <div className="flex items-center justify-end gap-1.5">
+                    {(dep.status === 'pending_review' || dep.status === 'flagged') &&
+                      dep.recordKind !== 'cancellation' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() => handleOpenReview(dep)}
+                        >
+                          Verify Tx
+                        </Button>
+                      )}
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="ghost"
                       size="sm"
                       className="h-7 text-xs"
-                      onClick={() => handleOpenReview(dep)}
+                      onClick={() => handleOpenView(dep)}
                     >
-                      Verify Tx
+                      <Eye className="h-3.5 w-3.5" />
+                      View
                     </Button>
-                  )}
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -545,6 +705,274 @@ export function WalletsView() {
               </DialogFooter>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Read-only Deposit Details Modal (same design as TX Verify) */}
+      <Dialog
+        open={Boolean(viewDepositId)}
+        onOpenChange={(open) => !open && handleCloseView()}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Deposit Details</DialogTitle>
+            <DialogDescription>
+              Read-only record loaded from the saved deposit. Nothing can be edited here and no
+              wallet balance changes.
+            </DialogDescription>
+          </DialogHeader>
+
+          {depositDetailQuery.isPending ? (
+            <p className="text-xs text-muted-foreground">Loading deposit details…</p>
+          ) : !depositDetail || !viewBadge ? (
+            <p className="text-xs font-medium text-destructive">
+              This deposit record could not be loaded. Close the popup and try again.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span
+                  className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${viewBadge.className}`}
+                >
+                  {viewBadge.label}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {depositDetail.recordKind === 'cancellation'
+                    ? 'Cancelled unpaid quote · no funds moved'
+                    : 'Submitted deposit request'}
+                </span>
+              </div>
+
+              <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs space-y-1 break-all">
+                <DetailRow label="Buyer:" value={depositDetail.buyerEmail} />
+                <DetailRow
+                  label="Deposit ID:"
+                  value={depositDetail.id}
+                  mono
+                  copyKey="deposit-id"
+                  copiedKey={copiedKey}
+                  onCopy={handleCopy}
+                />
+                <DetailRow
+                  label="Public Ref:"
+                  value={depositDetail.publicDepositReference}
+                  mono
+                  copyKey="public-ref"
+                  copiedKey={copiedKey}
+                  onCopy={handleCopy}
+                />
+                <DetailRow label="Payment method:" value={viewMethodLabel} />
+                <DetailRow
+                  label="Buyer amount:"
+                  value={formatUsdCents(depositDetail.expectedUsdCents)}
+                />
+                <DetailRow
+                  label="Crypto amount:"
+                  value={
+                    depositDetail.expectedUsdtAmount != null
+                      ? `${depositDetail.expectedUsdtAmount.toFixed(6)} ${depositDetail.cryptoAsset}`
+                      : null
+                  }
+                />
+                <DetailRow
+                  label="Exchange rate:"
+                  value={
+                    depositDetail.rateUsdtUsd != null
+                      ? `1 ${depositDetail.cryptoAsset} = $${depositDetail.rateUsdtUsd.toFixed(6)}`
+                      : null
+                  }
+                />
+                <DetailRow
+                  label="Fee:"
+                  value={
+                    depositDetail.feeUsdCents != null && depositDetail.feeUsdCents > 0
+                      ? formatUsdCents(depositDetail.feeUsdCents)
+                      : null
+                  }
+                />
+                <DetailRow
+                  label="Total payable:"
+                  value={
+                    depositDetail.totalUsdCents != null
+                      ? formatUsdCents(depositDetail.totalUsdCents)
+                      : null
+                  }
+                />
+                <DetailRow
+                  label="Credited to wallet:"
+                  value={
+                    depositDetail.approvedUsdCents != null
+                      ? formatUsdCents(depositDetail.approvedUsdCents)
+                      : 'Not credited'
+                  }
+                  tone={
+                    depositDetail.approvedUsdCents != null
+                      ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                      : 'text-muted-foreground'
+                  }
+                />
+                <DetailRow
+                  label="Tx Hash:"
+                  value={depositDetail.txHash}
+                  mono
+                  copyKey="txid"
+                  copiedKey={copiedKey}
+                  onCopy={handleCopy}
+                />
+                <DetailRow
+                  label={
+                    depositDetail.network === 'BINANCE_PAY'
+                      ? 'Binance ID snapshot:'
+                      : 'Address snapshot:'
+                  }
+                  value={depositDetail.paymentAddressSnapshot}
+                  mono
+                  copyKey="destination"
+                  copiedKey={copiedKey}
+                  onCopy={handleCopy}
+                />
+                <DetailRow
+                  label="Destination:"
+                  value={
+                    depositDetail.destinationAddress &&
+                    depositDetail.destinationAddress !== depositDetail.paymentAddressSnapshot
+                      ? depositDetail.destinationAddress
+                      : null
+                  }
+                  mono
+                  copyKey="destination-address"
+                  copiedKey={copiedKey}
+                  onCopy={handleCopy}
+                />
+                <DetailRow
+                  label="Created:"
+                  value={formatDateTime(depositDetail.quoteCreatedAt)}
+                />
+                <DetailRow
+                  label="Submitted:"
+                  value={formatDateTime(
+                    depositDetail.recordKind === 'cancellation'
+                      ? null
+                      : depositDetail.submittedAt
+                  )}
+                />
+                <DetailRow
+                  label="Cancelled:"
+                  value={formatDateTime(depositDetail.cancelledAt)}
+                />
+                <DetailRow
+                  label="Reviewed:"
+                  value={
+                    depositDetail.recordKind === 'cancellation'
+                      ? null
+                      : formatDateTime(depositDetail.reviewedAt)
+                  }
+                />
+                <DetailRow
+                  label={
+                    depositDetail.status === 'rejected' ? 'Rejection reason:' : 'Owner note:'
+                  }
+                  value={depositDetail.ownerReviewNote}
+                />
+                <DetailRow
+                  label="Wallet credit ref:"
+                  value={
+                    depositDetail.walletTransaction
+                      ? depositDetail.walletTransaction.publicReference ??
+                        depositDetail.walletTransaction.reference
+                      : null
+                  }
+                  mono
+                  copyKey="wallet-ref"
+                  copiedKey={copiedKey}
+                  onCopy={handleCopy}
+                />
+                <DetailRow
+                  label="Wallet credited:"
+                  value={
+                    depositDetail.walletTransaction
+                      ? formatUsdCents(depositDetail.walletTransaction.amountUsdCents)
+                      : null
+                  }
+                />
+                <DetailRow
+                  label="Balance after:"
+                  value={
+                    depositDetail.walletTransaction
+                      ? formatUsdCents(depositDetail.walletTransaction.balanceAfterUsdCents)
+                      : null
+                  }
+                />
+                <DetailRow
+                  label="Ledger time:"
+                  value={formatDateTime(depositDetail.walletTransaction?.createdAt)}
+                />
+                <DetailRow
+                  label="Instructions:"
+                  value={depositDetail.paymentInstructionsSnapshot}
+                />
+                {depositDetail.duplicateTxid && (
+                  <p className="flex items-center gap-1.5 font-medium text-destructive">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    This TXID appears on more than one deposit request.
+                  </p>
+                )}
+              </div>
+
+              {depositDetail.proofStoragePath && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-foreground">Payment proof</p>
+                  {viewProofUrl ? (
+                    viewProofIsImage ? (
+                      <div className="space-y-1.5">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={viewProofUrl}
+                          alt="Payment proof uploaded by the buyer"
+                          className="max-h-64 w-full rounded-md border border-border bg-white object-contain"
+                        />
+                        <a
+                          href={viewProofUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          Open full-size image
+                        </a>
+                      </div>
+                    ) : (
+                      <a
+                        href={viewProofUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Open payment proof
+                      </a>
+                    )
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-[11px]"
+                      onClick={() => void handleLoadViewProof(depositDetail.id)}
+                    >
+                      Load payment proof
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={handleCloseView}>
+              Close
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

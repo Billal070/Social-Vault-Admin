@@ -202,6 +202,10 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     };
   },
 
+  async getCryptoDeposit() {
+    return null;
+  },
+
   async reviewCryptoDeposit() {
     return notConnectedMutation('crypto deposit review');
   },

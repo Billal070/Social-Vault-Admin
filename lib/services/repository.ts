@@ -7,6 +7,7 @@ import type {
   Coupon,
   CouponStatus,
   CoinRateRefreshSummary,
+  CryptoDepositRequest,
   CryptoDepositStatus,
   CryptoDepositsResult,
   Customer,
@@ -208,6 +209,7 @@ export interface AdminDataRepository {
   listCryptoDeposits(
     filters: CryptoDepositFilterParams
   ): Promise<CryptoDepositsResult>;
+  getCryptoDeposit(depositId: string): Promise<CryptoDepositRequest | null>;
   listDepositPaymentMethods(): Promise<DepositPaymentMethod[]>;
   createDepositPaymentMethod(
     input: DepositPaymentMethodCreateValues

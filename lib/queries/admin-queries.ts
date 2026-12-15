@@ -437,6 +437,15 @@ export function useCryptoDepositsQuery(filters: CryptoDepositFilterParams) {
   });
 }
 
+export function useCryptoDepositDetailQuery(depositId: string | null) {
+  return useQuery({
+    queryKey: ['admin-crypto-deposit', depositId],
+    queryFn: () => getAdminRepository().getCryptoDeposit(depositId as string),
+    enabled: Boolean(depositId),
+    retry: 1,
+  });
+}
+
 export function useDepositMethodsQuery() {
   return useQuery({
     queryKey: adminQueryKeys.depositMethods,

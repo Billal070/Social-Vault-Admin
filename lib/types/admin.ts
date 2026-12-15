@@ -177,7 +177,17 @@ export type CryptoDepositStatus =
   | 'pending_review'
   | 'approved'
   | 'rejected'
-  | 'flagged';
+  | 'flagged'
+  | 'cancelled';
+
+export interface CryptoDepositWalletTransaction {
+  id: string;
+  publicReference: string | null;
+  reference: string;
+  amountUsdCents: number;
+  balanceAfterUsdCents: number;
+  createdAt: string;
+}
 
 export interface CryptoDepositRequest {
   id: string;
@@ -208,6 +218,11 @@ export interface CryptoDepositRequest {
   proofStoragePath?: string | null;
   reviewedAt?: string | null;
   duplicateTxid?: boolean;
+  /** A submitted request, or a cancelled unpaid quote merged from deposit_cancellations. */
+  recordKind?: 'request' | 'cancellation';
+  cancelledAt?: string | null;
+  /** Linked wallet ledger entry, present only on the single-deposit detail. */
+  walletTransaction?: CryptoDepositWalletTransaction | null;
 }
 
 export interface CryptoDepositSummaryMetrics {

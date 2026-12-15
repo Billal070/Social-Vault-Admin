@@ -13,6 +13,7 @@ import type {
   Coupon,
   CouponStatus,
   CoinRateRefreshSummary,
+  CryptoDepositRequest,
   CryptoDepositsResult,
   Customer,
   CustomerStanding,
@@ -411,6 +412,13 @@ export const serverApiAdminRepository: AdminDataRepository = {
         ...emptyFallback(),
         summary: null,
       }
+    );
+  },
+
+  async getCryptoDeposit(depositId) {
+    return apiGet<CryptoDepositRequest | null>(
+      `/api/admin/wallets/deposits/${encodeURIComponent(depositId)}`,
+      null
     );
   },
 
