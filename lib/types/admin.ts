@@ -505,6 +505,27 @@ export interface DepositSettings {
   updatedAt: string | null;
 }
 
+/** Owner-facing notification about an event that needs Admin attention. */
+export interface AdminNotification {
+  id: string;
+  eventType: string;
+  title: string;
+  message: string;
+  severity: 'info' | 'warning' | 'critical';
+  recordType: string | null;
+  recordId: string | null;
+  href: string;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminNotificationsResult {
+  items: AdminNotification[];
+  unreadCount: number;
+  totalCount: number;
+  nextOffset: number | null;
+}
+
 export interface CoinRateRefreshResult {
   id: string;
   symbol: string;

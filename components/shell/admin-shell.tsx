@@ -36,6 +36,7 @@ import {
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CommandPalette } from '@/components/shell/command-palette';
+import { AdminNotificationBell } from '@/components/notifications/admin-notification-bell';
 
 function SidebarBrand({ collapsed }: { collapsed: boolean }) {
   return (
@@ -374,6 +375,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 ⌘K
               </kbd>
             </Button>
+
+            <AdminNotificationBell configured={configured} />
 
             <Button
               type="button"

@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
+  Bell,
   Coins,
   FolderTree,
   LayoutDashboard,
@@ -145,6 +146,13 @@ export const ADMIN_NAV_SECTIONS: NavSectionConfig[] = [
         icon: ShieldCheck,
         section: 'Governance',
         description: 'Immutable Owner action logs and security audit trail',
+      },
+      {
+        label: 'Notifications',
+        href: '/notifications',
+        icon: Bell,
+        section: 'Governance',
+        description: 'Owner alert history and desktop notification preferences',
       },
       {
         label: 'Settings',
