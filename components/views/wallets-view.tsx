@@ -193,7 +193,12 @@ export function WalletsView() {
   const reviewMutation = useReviewCryptoDepositMutation();
   const depositDetailQuery = useCryptoDepositDetailQuery(viewDepositId);
   const depositDetail = depositDetailQuery.data ?? null;
-  const viewBadge = depositDetail ? DEPOSIT_STATUS_BADGE[depositDetail.status] : null;
+  const viewBadge = depositDetail
+    ? DEPOSIT_STATUS_BADGE[depositDetail.status] ?? {
+        label: depositDetail.status,
+        className: 'border-border bg-muted text-muted-foreground',
+      }
+    : null;
   const viewMethodLabel = depositDetail
     ? depositDetail.network === 'BINANCE_PAY'
       ? 'Binance Pay'
@@ -725,9 +730,16 @@ export function WalletsView() {
           {depositDetailQuery.isPending ? (
             <p className="text-xs text-muted-foreground">Loading deposit details…</p>
           ) : !depositDetail || !viewBadge ? (
-            <p className="text-xs font-medium text-destructive">
-              This deposit record could not be loaded. Close the popup and try again.
-            </p>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-destructive">
+                This deposit record could not be loaded. Close the popup and try again.
+              </p>
+              {depositDetailQuery.error instanceof Error && (
+                <p className="break-all text-[11px] text-muted-foreground">
+                  {depositDetailQuery.error.message}
+                </p>
+              )}
+            </div>
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">

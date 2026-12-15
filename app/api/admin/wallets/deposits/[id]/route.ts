@@ -58,10 +58,9 @@ export async function GET(
       };
     }
 
-    return NextResponse.json(
-      { ok: true, data: deposit satisfies CryptoDepositRequest },
-      { headers: NO_STORE_HEADERS }
-    );
+    return NextResponse.json(deposit satisfies CryptoDepositRequest, {
+      headers: NO_STORE_HEADERS,
+    });
   }
 
   const { data: cancelRow } = await service
@@ -77,13 +76,10 @@ export async function GET(
       .eq('id', cancelRow.user_id)
       .maybeSingle();
     return NextResponse.json(
-      {
-        ok: true,
-        data: mapDepositCancellationRow(
-          cancelRow as Record<string, unknown>,
-          (profile?.email as string) ?? 'unknown'
-        ) satisfies CryptoDepositRequest,
-      },
+      mapDepositCancellationRow(
+        cancelRow as Record<string, unknown>,
+        (profile?.email as string) ?? 'unknown'
+      ) satisfies CryptoDepositRequest,
       { headers: NO_STORE_HEADERS }
     );
   }
