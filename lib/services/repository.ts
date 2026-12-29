@@ -29,6 +29,7 @@ import type {
   PaginatedResult,
   PlatformSettings,
   Product,
+  ProductDeleteEligibility,
   ProductStatus,
   StockAdjustment,
   SupportTicket,
@@ -151,6 +152,14 @@ export interface AdminDataRepository {
   listProducts(filters: ProductFilterParams): Promise<PaginatedResult<Product>>;
   createProduct(input: ProductFormValues): Promise<MutationOutcome<Product>>;
   updateProduct(productId: string, input: ProductFormValues): Promise<MutationOutcome<Product>>;
+  getProductDeleteEligibility(productId: string): Promise<ProductDeleteEligibility>;
+  deleteProduct(
+    productId: string,
+    input: { confirmTitle: string }
+  ): Promise<MutationOutcome<{ removedImagePaths: string[] }>>;
+  archiveProduct(
+    productId: string
+  ): Promise<MutationOutcome<{ alreadyArchived: boolean }>>;
   adjustProductStock(
     productId: string,
     input: { delta: number; reason: string }

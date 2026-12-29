@@ -88,6 +88,26 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
     return notConnectedMutation('product update');
   },
 
+  async getProductDeleteEligibility() {
+    return {
+      canPermanentlyDelete: false,
+      blockers: [],
+      orderItemCount: 0,
+      vaultItemCount: 0,
+      syncSourceCount: 0,
+      activeJobCount: 0,
+      stockAdjustmentCount: 0,
+    };
+  },
+
+  async deleteProduct() {
+    return notConnectedMutation<{ removedImagePaths: string[] }>('product deletion');
+  },
+
+  async archiveProduct() {
+    return notConnectedMutation<{ alreadyArchived: boolean }>('product archiving');
+  },
+
   async adjustProductStock() {
     return notConnectedMutation('stock adjustment');
   },

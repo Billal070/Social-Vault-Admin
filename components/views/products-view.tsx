@@ -56,6 +56,7 @@ import {
   useStockAdjustmentsQuery,
   useUpdateProductMutation,
 } from '@/lib/queries/admin-queries';
+import { ProductDeleteDialog } from '@/components/views/product-delete-dialog';
 import {
   productFormSchema,
   type ProductFormValues,
@@ -160,6 +161,7 @@ export function ProductsView() {
   const [status, setStatus] = React.useState<ProductStatus | 'all'>('all');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [editingProduct, setEditingProduct] = React.useState<Product | null>(null);
+  const [deletingProduct, setDeletingProduct] = React.useState<Product | null>(null);
   const [stockDelta, setStockDelta] = React.useState('');
   const [stockReason, setStockReason] = React.useState('');
 
@@ -729,16 +731,28 @@ export function ProductsView() {
               {product.status.replace(/_/g, ' ')}
             </TableCell>
             <TableCell className="text-right">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 px-2.5 text-xs"
-                onClick={() => openEditDrawer(product)}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                <span>Edit</span>
-              </Button>
+              <div className="flex items-center justify-end gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => openEditDrawer(product)}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Edit</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => setDeletingProduct(product)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete</span>
+                </Button>
+              </div>
             </TableCell>
           </TableRow>
         ))}
@@ -1496,6 +1510,15 @@ export function ProductsView() {
           </form>
         </SheetContent>
       </Sheet>
+
+      <ProductDeleteDialog
+        key={deletingProduct?.id ?? 'closed'}
+        product={deletingProduct}
+        open={Boolean(deletingProduct)}
+        onOpenChange={(open) => {
+          if (!open) setDeletingProduct(null);
+        }}
+      />
     </div>
   );
 }

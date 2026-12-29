@@ -94,6 +94,27 @@ export interface Product {
   deliveryTemplateSheetTitle?: string | null;
 }
 
+/** One reason a product cannot be permanently deleted. */
+export interface ProductDeleteBlocker {
+  code: 'ORDER_HISTORY' | 'LEGACY_INVENTORY' | 'SYNC_SOURCE' | 'ACTIVE_OPERATION';
+  message: string;
+}
+
+/**
+ * Server-computed permanent-delete eligibility for one product. The database
+ * RPC re-checks every dependency inside the delete transaction, so this
+ * report is advisory UI data only.
+ */
+export interface ProductDeleteEligibility {
+  canPermanentlyDelete: boolean;
+  blockers: ProductDeleteBlocker[];
+  orderItemCount: number;
+  vaultItemCount: number;
+  syncSourceCount: number;
+  activeJobCount: number;
+  stockAdjustmentCount: number;
+}
+
 /** Storefront media for a product. Display-only; never used by checkout or delivery. */
 export interface ProductImage {
   id: string;

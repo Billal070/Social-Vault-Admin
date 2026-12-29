@@ -32,6 +32,7 @@ import type {
   PaginatedResult,
   PlatformSettings,
   Product,
+  ProductDeleteEligibility,
   StockAdjustment,
   SupportTicket,
   TicketPriority,
@@ -203,6 +204,36 @@ export const serverApiAdminRepository: AdminDataRepository = {
 
   async updateProduct(productId, input) {
     return apiMutate<Product>(`/api/admin/products/${encodeURIComponent(productId)}`, 'PATCH', input);
+  },
+
+  async getProductDeleteEligibility(productId) {
+    return apiGet<ProductDeleteEligibility>(
+      `/api/admin/products/${encodeURIComponent(productId)}/delete`,
+      {
+        canPermanentlyDelete: false,
+        blockers: [],
+        orderItemCount: 0,
+        vaultItemCount: 0,
+        syncSourceCount: 0,
+        activeJobCount: 0,
+        stockAdjustmentCount: 0,
+      }
+    );
+  },
+
+  async deleteProduct(productId, input) {
+    return apiMutate<{ removedImagePaths: string[] }>(
+      `/api/admin/products/${encodeURIComponent(productId)}/delete`,
+      'DELETE',
+      input
+    );
+  },
+
+  async archiveProduct(productId) {
+    return apiMutate<{ alreadyArchived: boolean }>(
+      `/api/admin/products/${encodeURIComponent(productId)}/archive`,
+      'POST'
+    );
   },
 
   async adjustProductStock(productId, input) {

@@ -35,6 +35,8 @@ import type { CouponStatus, CustomerStanding, StockAdjustment, TicketStatus, Ana
 export const adminQueryKeys = {
   overview: ['admin', 'overview'] as const,
   products: (filters: ProductFilterParams) => ['admin', 'products', filters] as const,
+  productDeleteEligibility: (productId: string) =>
+    ['admin', 'product-delete-eligibility', productId] as const,
   stockAdjustments: (productId: string) => ['admin', 'stock-adjustments', productId] as const,
   categories: (filters: CategoryFilterParams) => ['admin', 'categories', filters] as const,
   syncSources: ['admin', 'inventory-sync-sources'] as const,
@@ -129,6 +131,45 @@ export function useUpdateProductMutation() {
         qc.invalidateQueries({ queryKey: ['admin', 'products'] });
         qc.invalidateQueries({ queryKey: ['admin', 'categories'] });
         qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
+      }
+    },
+  });
+}
+
+export function useProductDeleteEligibilityQuery(productId: string | null) {
+  return useQuery({
+    queryKey: adminQueryKeys.productDeleteEligibility(productId ?? 'none'),
+    queryFn: () => getAdminRepository().getProductDeleteEligibility(productId as string),
+    enabled: Boolean(productId),
+  });
+}
+
+export function useDeleteProductMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId, confirmTitle }: { productId: string; confirmTitle: string }) =>
+      getAdminRepository().deleteProduct(productId, { confirmTitle }),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
+        qc.invalidateQueries({ queryKey: ['admin', 'categories'] });
+        qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
+        qc.invalidateQueries({ queryKey: ['admin', 'product-delete-eligibility'] });
+      }
+    },
+  });
+}
+
+export function useArchiveProductMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId }: { productId: string }) =>
+      getAdminRepository().archiveProduct(productId),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: ['admin', 'products'] });
+        qc.invalidateQueries({ queryKey: adminQueryKeys.overview });
+        qc.invalidateQueries({ queryKey: ['admin', 'product-delete-eligibility'] });
       }
     },
   });
