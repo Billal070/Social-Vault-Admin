@@ -31,6 +31,7 @@ import type {
   WalletAdjustmentFormValues,
 } from '@/lib/schemas/admin';
 import type { CouponStatus, CustomerStanding, StockAdjustment, TicketStatus, AnalyticsRangeParams } from '@/lib/types/admin';
+import type { CleanupCategoryKey, CleanupExecuteInput } from '@/lib/types/clear-data';
 
 export const adminQueryKeys = {
   overview: ['admin', 'overview'] as const,
@@ -60,6 +61,7 @@ export const adminQueryKeys = {
   announcements: ['admin', 'announcements'] as const,
   auditLogs: (filters: AuditFilterParams) => ['admin', 'audit-logs', filters] as const,
   settings: ['admin', 'platform-settings'] as const,
+  dataCleanupHistory: ['admin', 'data-cleanup-history'] as const,
 };
 
 export function useOverviewQuery(range: AnalyticsRangeParams) {
@@ -737,6 +739,45 @@ export function useSavePlatformSettingsMutation() {
     onSuccess: (res) => {
       if (res.ok) {
         qc.invalidateQueries({ queryKey: adminQueryKeys.settings });
+      }
+    },
+  });
+}
+
+export function useDataCleanupHistoryQuery() {
+  return useQuery({
+    queryKey: adminQueryKeys.dataCleanupHistory,
+    queryFn: () => getAdminRepository().listDataCleanupHistory(),
+  });
+}
+
+export function useDataCleanupPreviewMutation() {
+  return useMutation({
+    mutationFn: (categories: CleanupCategoryKey[]) =>
+      getAdminRepository().previewDataCleanup(categories),
+  });
+}
+
+export function useExecuteDataCleanupMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CleanupExecuteInput) => getAdminRepository().executeDataCleanup(input),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: adminQueryKeys.dataCleanupHistory });
+        qc.invalidateQueries({ queryKey: ['admin'] });
+      }
+    },
+  });
+}
+
+export function useRetryDataCleanupMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (operationId: string) => getAdminRepository().retryDataCleanup(operationId),
+    onSuccess: (res) => {
+      if (res.ok) {
+        qc.invalidateQueries({ queryKey: adminQueryKeys.dataCleanupHistory });
       }
     },
   });

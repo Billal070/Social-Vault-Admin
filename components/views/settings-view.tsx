@@ -32,6 +32,7 @@ import {
   type PlatformSettingsFormValues,
 } from '@/lib/schemas/admin';
 import { DEFAULT_UNCONFIGURED_SETTINGS } from '@/lib/services/unconfigured-adapter';
+import { ClearDataPanel } from '@/components/views/clear-data-panel';
 
 const READINESS_CHECKS = [  {
     title: 'Secure Payments',
@@ -248,6 +249,7 @@ export function SettingsView() {
             <TabsTrigger value="owner">Owner Security</TabsTrigger>
             <TabsTrigger value="maintenance">Maintenance</TabsTrigger>
             <TabsTrigger value="readiness">Service Status</TabsTrigger>
+            <TabsTrigger value="clear-data">Clear Data</TabsTrigger>
           </TabsList>
 
           {/* General Tab */}
@@ -715,6 +717,11 @@ export function SettingsView() {
                 ))}
               </div>
             </div>
+          </TabsContent>
+
+          {/* Clear Data Tab */}
+          <TabsContent value="clear-data">
+            <ClearDataPanel />
           </TabsContent>
         </Tabs>
       </form>

@@ -326,6 +326,22 @@ export const unconfiguredAdminRepository: AdminDataRepository = {
   async savePlatformSettings() {
     return notConnectedMutation('platform settings');
   },
+
+  async previewDataCleanup() {
+    return notConnectedMutation('data cleanup dry run');
+  },
+
+  async listDataCleanupHistory() {
+    return [];
+  },
+
+  async executeDataCleanup() {
+    return notConnectedMutation('data cleanup');
+  },
+
+  async retryDataCleanup() {
+    return notConnectedMutation('data cleanup retry');
+  },
 };
 
 let overrideRepository: AdminDataRepository | null = null;

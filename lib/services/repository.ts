@@ -1,4 +1,10 @@
 import type {
+  CleanupCategoryKey,
+  CleanupExecuteInput,
+  CleanupOperation,
+  CleanupPreview,
+} from '@/lib/types/clear-data';
+import type {
   AnalyticsRangeParams,
   Announcement,
   AuditEventCategory,
@@ -272,4 +278,12 @@ export interface AdminDataRepository {
   savePlatformSettings(
     input: PlatformSettingsFormValues
   ): Promise<MutationOutcome<PlatformSettings>>;
+  previewDataCleanup(
+    categories: CleanupCategoryKey[]
+  ): Promise<MutationOutcome<CleanupPreview>>;
+  listDataCleanupHistory(): Promise<CleanupOperation[]>;
+  executeDataCleanup(
+    input: CleanupExecuteInput
+  ): Promise<MutationOutcome<CleanupOperation>>;
+  retryDataCleanup(operationId: string): Promise<MutationOutcome<CleanupOperation>>;
 }

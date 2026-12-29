@@ -40,6 +40,10 @@ import type {
   WalletTransaction,
 } from '@/lib/types/admin';
 import { DEFAULT_UNCONFIGURED_SETTINGS } from '@/lib/services/unconfigured-adapter';
+import type {
+  CleanupOperation,
+  CleanupPreview,
+} from '@/lib/types/clear-data';
 
 export class AdminUnauthorizedError extends Error {
   status: number;
@@ -633,5 +637,25 @@ export const serverApiAdminRepository: AdminDataRepository = {
 
   async savePlatformSettings(input) {
     return apiMutate<PlatformSettings>('/api/admin/settings', 'PUT', input);
+  },
+
+  async previewDataCleanup(categories) {
+    return apiMutate<CleanupPreview>('/api/admin/data-management/preview', 'POST', {
+      categories,
+    });
+  },
+
+  async listDataCleanupHistory() {
+    return apiGet<CleanupOperation[]>('/api/admin/data-management/history', []);
+  },
+
+  async executeDataCleanup(input) {
+    return apiMutate<CleanupOperation>('/api/admin/data-management/execute', 'POST', input);
+  },
+
+  async retryDataCleanup(operationId) {
+    return apiMutate<CleanupOperation>('/api/admin/data-management/retry', 'POST', {
+      operationId,
+    });
   },
 };
