@@ -646,7 +646,12 @@ export const serverApiAdminRepository: AdminDataRepository = {
   },
 
   async listDataCleanupHistory() {
-    return apiGet<CleanupOperation[]>('/api/admin/data-management/history', []);
+    const raw = await apiGet<
+      CleanupOperation[] | { ok?: boolean; data?: CleanupOperation[] }
+    >('/api/admin/data-management/history', []);
+    if (Array.isArray(raw)) return raw;
+    if (raw && Array.isArray(raw.data)) return raw.data;
+    return [];
   },
 
   async executeDataCleanup(input) {

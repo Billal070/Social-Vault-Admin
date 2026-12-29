@@ -33,6 +33,7 @@ import {
 } from '@/lib/schemas/admin';
 import { DEFAULT_UNCONFIGURED_SETTINGS } from '@/lib/services/unconfigured-adapter';
 import { ClearDataPanel } from '@/components/views/clear-data-panel';
+import { ClearDataErrorBoundary } from '@/components/views/clear-data-error-boundary';
 
 const READINESS_CHECKS = [  {
     title: 'Secure Payments',
@@ -721,7 +722,9 @@ export function SettingsView() {
 
           {/* Clear Data Tab */}
           <TabsContent value="clear-data">
-            <ClearDataPanel />
+            <ClearDataErrorBoundary>
+              <ClearDataPanel />
+            </ClearDataErrorBoundary>
           </TabsContent>
         </Tabs>
       </form>

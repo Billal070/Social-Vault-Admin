@@ -232,16 +232,20 @@ function formatDate(iso: string | null): string {
 }
 
 function categoryCount(preview: CleanupPreview, keys: string[]): number {
-  return keys.reduce((sum, key) => sum + (preview.counts[key] ?? 0), 0);
+  const counts = preview?.counts ?? {};
+  return keys.reduce((sum, key) => sum + (Number(counts[key]) || 0), 0);
 }
 
 function storageFilesForCategory(
   preview: CleanupPreview,
   buckets: string[]
 ): number {
-  return (preview.storage?.buckets ?? [])
+  const bucketList = Array.isArray(preview?.storage?.buckets)
+    ? preview.storage.buckets
+    : [];
+  return bucketList
     .filter((b: CleanupStorageBucketSummary) => buckets.includes(b.bucket))
-    .reduce((sum, b) => sum + b.files, 0);
+    .reduce((sum, b) => sum + (Number(b.files) || 0), 0);
 }
 
 function statusBadge(status: CleanupOperation['status']) {
@@ -284,15 +288,26 @@ function OperationSummary({
   onRetry?: (operationId: string) => void;
   retrying?: boolean;
 }) {
-  const counts = operation.deleted_counts ?? {};
+  const counts =
+    operation.deleted_counts && typeof operation.deleted_counts === 'object'
+      ? operation.deleted_counts
+      : {};
   const countEntries = Object.entries(counts).filter(
-    ([key, value]) => value > 0 && COUNT_LABELS[key]
+    ([key, value]) => Number(value) > 0 && COUNT_LABELS[key]
   );
+  const categories = Array.isArray(operation.categories) ? operation.categories : [];
+  const pendingStorage = Array.isArray(operation.pending_storage)
+    ? operation.pending_storage
+    : [];
+  const pendingAuthUsers = Array.isArray(operation.pending_auth_users)
+    ? operation.pending_auth_users
+    : [];
+  const failedSteps = Array.isArray(operation.failed_steps) ? operation.failed_steps : [];
   const canRetry =
     Boolean(onRetry) &&
     (operation.status === 'db_completed' || operation.status === 'partial_failure') &&
-    ((operation.pending_storage?.length ?? 0) > 0 ||
-      (operation.pending_auth_users?.length ?? 0) > 0 ||
+    (pendingStorage.length > 0 ||
+      pendingAuthUsers.length > 0 ||
       operation.status === 'db_completed');
 
   return (
@@ -310,7 +325,7 @@ function OperationSummary({
       </div>
 
       <div className="flex flex-wrap gap-1.5">
-        {(operation.categories ?? []).map((key) => (
+        {categories.map((key) => (
           <span key={key} className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
             {CATEGORIES.find((c) => c.key === key)?.name ?? key}
           </span>
@@ -344,22 +359,22 @@ function OperationSummary({
           Auth users removed:{' '}
           <strong className="font-mono text-foreground">{operation.auth_users_removed}</strong>
         </span>
-        {(operation.pending_storage?.length ?? 0) > 0 && (
+        {pendingStorage.length > 0 && (
           <span className="text-amber-600 dark:text-amber-400">
-            Pending storage files: {operation.pending_storage.length}
+            Pending storage files: {pendingStorage.length}
           </span>
         )}
-        {(operation.pending_auth_users?.length ?? 0) > 0 && (
+        {pendingAuthUsers.length > 0 && (
           <span className="text-amber-600 dark:text-amber-400">
-            Pending Auth users: {operation.pending_auth_users.length}
+            Pending Auth users: {pendingAuthUsers.length}
           </span>
         )}
       </div>
 
-      {operation.failed_steps?.length > 0 && (
+      {failedSteps.length > 0 && (
         <div className="space-y-1 rounded border border-amber-500/30 bg-amber-500/10 p-3">
           <p className="font-semibold text-amber-700 dark:text-amber-400">Failed or pending steps</p>
-          {operation.failed_steps.map((step, index) => (
+          {failedSteps.map((step, index) => (
             <p key={`${step.step}-${index}`} className="text-[11px] text-amber-700 dark:text-amber-300">
               [{step.step}
               {step.bucket ? `:${step.bucket}` : ''}] {step.message}
@@ -399,6 +414,7 @@ export function ClearDataPanel() {
   const [confirmation, setConfirmation] = React.useState('');
   const [result, setResult] = React.useState<CleanupOperation | null>(null);
   const [retryingId, setRetryingId] = React.useState<string | null>(null);
+  const [actionError, setActionError] = React.useState<string | null>(null);
 
   const canonicalSelection = React.useMemo(
     () => ALL_KEYS.filter((key) => selected.includes(key)),
@@ -441,8 +457,10 @@ export function ClearDataPanel() {
       toast.error('Select at least one category before running Dry Run.');
       return;
     }
+    setActionError(null);
     const outcome = await previewMutation.mutateAsync(canonicalSelection);
     if (!outcome.ok) {
+      setActionError(outcome.message);
       toast.error('Dry Run failed', { description: outcome.message });
       return;
     }
@@ -463,12 +481,14 @@ export function ClearDataPanel() {
 
   const handleExecute = async () => {
     if (!previewFresh || !phraseMatches) return;
+    setActionError(null);
     const outcome = await executeMutation.mutateAsync({
       mode,
       categories: mode === 'full_reset' ? [] : canonicalSelection,
       confirmation: confirmation.trim(),
     });
     if (!outcome.ok) {
+      setActionError(outcome.message);
       toast.error('Cleanup failed', { description: outcome.message });
       return;
     }
@@ -490,9 +510,11 @@ export function ClearDataPanel() {
 
   const handleRetry = async (operationId: string) => {
     setRetryingId(operationId);
+    setActionError(null);
     try {
       const outcome = await retryMutation.mutateAsync(operationId);
       if (!outcome.ok) {
+        setActionError(outcome.message);
         toast.error('Retry failed', { description: outcome.message });
         return;
       }
@@ -507,7 +529,21 @@ export function ClearDataPanel() {
     }
   };
 
-  const history = historyQuery.data ?? [];
+  const history = Array.isArray(historyQuery.data) ? historyQuery.data : [];
+  const previewCounts =
+    preview?.counts && typeof preview.counts === 'object' ? preview.counts : {};
+  const previewWarnings = Array.isArray(preview?.warnings) ? preview.warnings : [];
+  const previewStorage = preview?.storage ?? {
+    files: 0,
+    bytes: 0,
+    buckets: [],
+    paths: [],
+  };
+  const previewBuckets = Array.isArray(previewStorage.buckets)
+    ? previewStorage.buckets
+    : [];
+  const preserved = preview?.preserved;
+  const ownerWallet = preserved?.ownerWallet;
 
   return (
     <div className="space-y-6">
@@ -665,6 +701,16 @@ export function ClearDataPanel() {
           )}
         </div>
 
+        {actionError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+        )}
+
         {previewFresh && preview && (
           <div className="space-y-4 rounded-lg border border-border bg-muted/30 p-4">
             <div className="flex items-center gap-2">
@@ -674,9 +720,9 @@ export function ClearDataPanel() {
               </p>
             </div>
 
-            {preview.warnings.length > 0 && (
+            {previewWarnings.length > 0 && (
               <div className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
-                {preview.warnings.map((warning, index) => (
+                {previewWarnings.map((warning, index) => (
                   <p key={index} className="flex items-start gap-2 text-[11px] text-amber-700 dark:text-amber-300">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     {warning}
@@ -690,8 +736,8 @@ export function ClearDataPanel() {
                 Records that would be deleted
               </p>
               <div className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
-                {Object.entries(preview.counts)
-                  .filter(([, value]) => value > 0)
+                {Object.entries(previewCounts)
+                  .filter(([, value]) => Number(value) > 0)
                   .map(([key, value]) => (
                     <div
                       key={key}
@@ -701,11 +747,11 @@ export function ClearDataPanel() {
                         {COUNT_LABELS[key] ?? key}
                       </span>
                       <span className="font-mono tabular-nums text-foreground">
-                        {value.toLocaleString()}
+                        {(Number(value) || 0).toLocaleString()}
                       </span>
                     </div>
                   ))}
-                {Object.values(preview.counts).every((v) => v === 0) && (
+                {Object.values(previewCounts).every((v) => Number(v) === 0) && (
                   <p className="text-xs text-muted-foreground">
                     No matching records for the selected categories.
                   </p>
@@ -718,18 +764,20 @@ export function ClearDataPanel() {
                 Linked Storage files (verified paths only)
               </p>
               <p className="text-xs text-foreground">
-                {preview.storage.files} file{preview.storage.files === 1 ? '' : 's'} ·{' '}
-                {formatBytes(preview.storage.bytes)}
+                {Number(previewStorage.files) || 0} file
+                {(Number(previewStorage.files) || 0) === 1 ? '' : 's'} ·{' '}
+                {formatBytes(Number(previewStorage.bytes) || 0)}
               </p>
-              {preview.storage.buckets.length > 0 && (
+              {previewBuckets.length > 0 && (
                 <div className="flex flex-wrap gap-2">
-                  {preview.storage.buckets.map((bucket) => (
+                  {previewBuckets.map((bucket) => (
                     <span
                       key={bucket.bucket}
                       className="rounded border border-border bg-card px-2 py-1 font-mono text-[10px] text-muted-foreground"
                     >
-                      {bucket.bucket}: {bucket.files} file{bucket.files === 1 ? '' : 's'} ·{' '}
-                      {formatBytes(bucket.bytes)}
+                      {bucket.bucket}: {Number(bucket.files) || 0} file
+                      {(Number(bucket.files) || 0) === 1 ? '' : 's'} ·{' '}
+                      {formatBytes(Number(bucket.bytes) || 0)}
                     </span>
                   ))}
                 </div>
@@ -744,27 +792,27 @@ export function ClearDataPanel() {
                 Preserved after cleanup
               </p>
               <ul className="grid grid-cols-1 gap-1 text-[11px] text-muted-foreground sm:grid-cols-2">
-                <li>Owner profile &amp; auth identity: {preview.preserved.ownerProfiles} kept</li>
+                <li>Owner profile &amp; auth identity: {preserved?.ownerProfiles ?? '—'} kept</li>
                 <li>
                   Owner wallet:{' '}
-                  {preview.preserved.ownerWallet.willReset
-                    ? `test balance $${(preview.preserved.ownerWallet.balanceUsdCents / 100).toFixed(2)} and ${preview.preserved.ownerWallet.transactionCount} ledger entries reset (profile kept)`
-                    : `balance $${(preview.preserved.ownerWallet.balanceUsdCents / 100).toFixed(2)} untouched`}
+                  {ownerWallet?.willReset
+                    ? `test balance $${((Number(ownerWallet.balanceUsdCents) || 0) / 100).toFixed(2)} and ${Number(ownerWallet.transactionCount) || 0} ledger entries reset (profile kept)`
+                    : `balance $${((Number(ownerWallet?.balanceUsdCents) || 0) / 100).toFixed(2)} untouched`}
                 </li>
-                <li>Platform settings rows: {preview.preserved.platformSettings}</li>
-                <li>Deposit settings rows: {preview.preserved.depositSettings}</li>
-                <li>Deposit payment methods (address/Binance Pay/QR/logo): {preview.preserved.depositPaymentMethods}</li>
-                <li>Exchange rates rows: {preview.preserved.marketRates}</li>
-                <li>Delivery type definitions: {preview.preserved.deliveryTypes}</li>
-                <li>Google Sheets sync source configs: {preview.preserved.inventorySyncSources}</li>
-                <li>Deposit QR/logo bucket objects: {preview.preserved.depositQrAndLogoBuckets.objects}</li>
+                <li>Platform settings rows: {preserved?.platformSettings ?? '—'}</li>
+                <li>Deposit settings rows: {preserved?.depositSettings ?? '—'}</li>
+                <li>Deposit payment methods (address/Binance Pay/QR/logo): {preserved?.depositPaymentMethods ?? '—'}</li>
+                <li>Exchange rates rows: {preserved?.marketRates ?? '—'}</li>
+                <li>Delivery type definitions: {preserved?.deliveryTypes ?? '—'}</li>
+                <li>Google Sheets sync source configs: {preserved?.inventorySyncSources ?? '—'}</li>
+                <li>Deposit QR/logo bucket objects: {preserved?.depositQrAndLogoBuckets?.objects ?? '—'}</li>
                 <li>Google Sheets / external spreadsheets: never modified</li>
               </ul>
-              {preview.unlinked.inventory_sync_sources > 0 && (
+              {(Number(preview?.unlinked?.inventory_sync_sources) || 0) > 0 && (
                 <p className="text-[11px] text-muted-foreground">
-                  {preview.unlinked.inventory_sync_sources} inventory sync source row
-                  {preview.unlinked.inventory_sync_sources === 1 ? '' : 's'} will only be unlinked
-                  from deleted products; sync configuration is kept.
+                  {Number(preview?.unlinked?.inventory_sync_sources) || 0} inventory sync source row
+                  {(Number(preview?.unlinked?.inventory_sync_sources) || 0) === 1 ? '' : 's'} will
+                  only be unlinked from deleted products; sync configuration is kept.
                 </p>
               )}
             </div>
@@ -832,6 +880,27 @@ export function ClearDataPanel() {
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
             Loading cleanup history…
           </div>
+        ) : historyQuery.isError ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive"
+          >
+            <span>
+              Could not load cleanup history:{' '}
+              {historyQuery.error instanceof Error
+                ? historyQuery.error.message
+                : 'Unexpected server response.'}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs"
+              onClick={() => historyQuery.refetch()}
+            >
+              Try again
+            </Button>
+          </div>
         ) : history.length === 0 ? (
           <p className="text-xs text-muted-foreground">No cleanup operations recorded yet.</p>
         ) : (
@@ -881,15 +950,16 @@ export function ClearDataPanel() {
                   <p>
                     Dry Run records:{' '}
                     <strong className="font-mono text-foreground">
-                      {Object.values(preview.counts)
-                        .reduce((sum, value) => sum + value, 0)
+                      {Object.values(previewCounts)
+                        .reduce((sum, value) => sum + (Number(value) || 0), 0)
                         .toLocaleString()}
                     </strong>
                   </p>
                   <p>
                     Linked Storage files:{' '}
                     <strong className="font-mono text-foreground">
-                      {preview.storage.files} ({formatBytes(preview.storage.bytes)})
+                      {Number(previewStorage.files) || 0} (
+                      {formatBytes(Number(previewStorage.bytes) || 0)})
                     </strong>
                   </p>
                 </>
