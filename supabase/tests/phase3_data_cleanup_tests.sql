@@ -179,20 +179,23 @@ ROLLBACK;
 -- 10. Audit-log cleanup preserves cleanup audit trail and history cannot be deleted.
 BEGIN;
 DO $t$
-DECLARE v_owner uuid; v_op jsonb;
+DECLARE v_owner uuid; v_op jsonb; v_id uuid; v_before integer; v_after integer;
 BEGIN
   SELECT id INTO v_owner FROM public.profiles WHERE role='owner' LIMIT 1;
+  SELECT count(*) INTO v_before FROM public.data_cleanup_operations;
   v_op := public.owner_data_cleanup_execute(v_owner,'full_reset',ARRAY[]::text[],'FULL TESTING RESET',ARRAY(SELECT id FROM auth.users WHERE id <> v_owner));
+  v_id := (v_op->>'id')::uuid;
   IF v_op->>'status' <> 'db_completed' THEN RAISE EXCEPTION 'full reset status %', v_op->>'status'; END IF;
   IF EXISTS (SELECT 1 FROM public.audit_logs WHERE action NOT LIKE 'data_cleanup.%') THEN RAISE EXCEPTION 'non-cleanup audit logs remain'; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.audit_logs WHERE action='data_cleanup.executed') THEN RAISE EXCEPTION 'cleanup audit log missing'; END IF;
-  IF (SELECT count(*) FROM public.data_cleanup_operations) <> 1 THEN RAISE EXCEPTION 'operation history missing'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.data_cleanup_operations WHERE id = v_id) THEN RAISE EXCEPTION 'operation history missing'; END IF;
   BEGIN
     DELETE FROM public.data_cleanup_operations;
     RAISE EXCEPTION 'expected protected history deletion rejection';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-  IF (SELECT count(*) FROM public.data_cleanup_operations) <> 1 THEN RAISE EXCEPTION 'operation history deleted'; END IF;
+  SELECT count(*) INTO v_after FROM public.data_cleanup_operations;
+  IF v_after <> v_before + 1 THEN RAISE EXCEPTION 'operation history deleted or changed'; END IF;
 END $t$;
 ROLLBACK;
 
@@ -212,15 +215,17 @@ ROLLBACK;
 -- 12. Repeating Full Testing Reset is idempotent.
 BEGIN;
 DO $t$
-DECLARE v_owner uuid; v1 jsonb; v2 jsonb; v_p jsonb;
+DECLARE v_owner uuid; v1 jsonb; v2 jsonb; v_p jsonb; v_before integer; v_after integer;
 BEGIN
   SELECT id INTO v_owner FROM public.profiles WHERE role='owner' LIMIT 1;
+  SELECT count(*) INTO v_before FROM public.data_cleanup_operations;
   v1 := public.owner_data_cleanup_execute(v_owner,'full_reset',ARRAY[]::text[],'FULL TESTING RESET',ARRAY(SELECT id FROM auth.users WHERE id <> v_owner));
   v2 := public.owner_data_cleanup_execute(v_owner,'full_reset',ARRAY[]::text[],'FULL TESTING RESET',ARRAY[]::uuid[]);
   IF v1->>'status' <> 'db_completed' OR v2->>'status' <> 'db_completed' THEN RAISE EXCEPTION 'repeat statuses %, %', v1->>'status', v2->>'status'; END IF;
   IF EXISTS (SELECT 1 FROM jsonb_each_text(v2->'deleted_counts') WHERE value <> '0') THEN RAISE EXCEPTION 'second reset deleted non-zero counts: %', v2->'deleted_counts'; END IF;
   IF jsonb_array_length(v2->'pending_storage') <> 0 THEN RAISE EXCEPTION 'second reset has pending storage'; END IF;
-  IF (SELECT count(*) FROM public.data_cleanup_operations) <> 2 THEN RAISE EXCEPTION 'operation history count wrong'; END IF;
+  SELECT count(*) INTO v_after FROM public.data_cleanup_operations;
+  IF v_after <> v_before + 2 THEN RAISE EXCEPTION 'operation history count wrong'; END IF;
   v_p := public.owner_data_cleanup_preview(ARRAY['buyer_accounts','products','orders','wallet','deposits','support','notifications','fulfillment','coupons','audit_logs']);
   IF EXISTS (SELECT 1 FROM jsonb_each_text(v_p->'counts') WHERE value <> '0') THEN RAISE EXCEPTION 'preview after reset not zero: %', v_p->'counts'; END IF;
 END $t$;
@@ -256,5 +261,29 @@ BEGIN
   BEGIN PERFORM public.owner_data_cleanup_list(25); RAISE EXCEPTION 'buyer list should fail'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN PERFORM public.owner_data_cleanup_get(v_id); RAISE EXCEPTION 'buyer get should fail'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN PERFORM public.owner_data_cleanup_finish(v_owner, v_id); RAISE EXCEPTION 'buyer finish should fail'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $t$;
+ROLLBACK;
+
+-- 15. No full-table DELETE/UPDATE remains in cleanup functions (PostgREST
+-- safe-update compatibility). This is the exact static check that catches the
+-- Production "DELETE requires a WHERE clause" error.
+BEGIN;
+DO $t$
+DECLARE v_bad integer;
+BEGIN
+  SELECT count(*) INTO v_bad
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  JOIN pg_language l ON l.oid = p.prolang AND l.lanname IN ('plpgsql', 'sql')
+  CROSS JOIN regexp_split_to_table(
+    regexp_replace(p.prosrc, '''(?:[^'']|'''')*''|--[^\n]*|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/', ' ', 'g'),
+    ';|\m(?:loop|returning)\M', 'i') AS part
+  CROSS JOIN regexp_match(part, '((?:\mupdate\s+(?:only\s+)?(?:"[^"]+"|[\w.])+\s+(?:as\s+)?(?:(?:\w+|"[^"]+")\s+)?set|\mdelete\s+from)\M(?!.*\mwhere\M).*)', 'i') AS m
+  WHERE m IS NOT NULL
+    AND n.nspname = 'public'
+    AND p.proname LIKE 'owner_data_cleanup%';
+  IF v_bad <> 0 THEN
+    RAISE EXCEPTION 'found % unscoped DELETE/UPDATE statement(s) in cleanup functions', v_bad;
+  END IF;
 END $t$;
 ROLLBACK;
