@@ -32,6 +32,7 @@ import type {
   PaginatedResult,
   PlatformSettings,
   Product,
+  ProductDeleteBlocker,
   ProductDeleteEligibility,
   StockAdjustment,
   SupportTicket,
@@ -211,18 +212,53 @@ export const serverApiAdminRepository: AdminDataRepository = {
   },
 
   async getProductDeleteEligibility(productId) {
-    return apiGet<ProductDeleteEligibility>(
-      `/api/admin/products/${encodeURIComponent(productId)}/delete`,
-      {
-        canPermanentlyDelete: false,
-        blockers: [],
-        orderItemCount: 0,
-        vaultItemCount: 0,
-        syncSourceCount: 0,
-        activeJobCount: 0,
-        stockAdjustmentCount: 0,
-      }
-    );
+    const fallback: ProductDeleteEligibility = {
+      canPermanentlyDelete: false,
+      blockers: [],
+      orderItemCount: 0,
+      vaultItemCount: 0,
+      syncSourceCount: 0,
+      activeJobCount: 0,
+      stockAdjustmentCount: 0,
+    };
+    const raw = await apiGet<
+      ProductDeleteEligibility | { ok?: boolean; data?: Partial<ProductDeleteEligibility> | null }
+    >(`/api/admin/products/${encodeURIComponent(productId)}/delete`, fallback);
+
+    // The route responds with { ok, data } while apiGet returns the raw JSON
+    // body. Unwrap defensively so a wrapped or malformed payload can never
+    // reach the dialog as an object without `blockers` (which crashed the page).
+    const payload: Partial<ProductDeleteEligibility> | null | undefined =
+      raw && typeof raw === 'object' && 'data' in raw
+        ? (raw as { data?: Partial<ProductDeleteEligibility> | null }).data
+        : (raw as Partial<ProductDeleteEligibility> | null | undefined);
+
+    if (!payload || typeof payload !== 'object') return fallback;
+
+    const blockers: ProductDeleteBlocker[] = Array.isArray(payload.blockers)
+      ? payload.blockers.filter(
+          (blocker): blocker is ProductDeleteBlocker =>
+            Boolean(blocker) &&
+            typeof blocker === 'object' &&
+            typeof (blocker as ProductDeleteBlocker).code === 'string' &&
+            typeof (blocker as ProductDeleteBlocker).message === 'string'
+        )
+      : [];
+
+    const toCount = (value: unknown): number => {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    };
+
+    return {
+      canPermanentlyDelete: payload.canPermanentlyDelete === true,
+      blockers,
+      orderItemCount: toCount(payload.orderItemCount),
+      vaultItemCount: toCount(payload.vaultItemCount),
+      syncSourceCount: toCount(payload.syncSourceCount),
+      activeJobCount: toCount(payload.activeJobCount),
+      stockAdjustmentCount: toCount(payload.stockAdjustmentCount),
+    };
   },
 
   async deleteProduct(productId, input) {

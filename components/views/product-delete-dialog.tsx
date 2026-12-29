@@ -46,11 +46,14 @@ export function ProductDeleteDialog({
 
   const eligibility = eligibilityQuery.data;
   const canDelete = eligibility?.canPermanentlyDelete === true;
+  const blockers = Array.isArray(eligibility?.blockers) ? eligibility.blockers : [];
   const isAlreadyArchived = product?.status === 'archived';
   const confirmMatches =
     canDelete && confirmTitle.trim().length > 0 && confirmTitle.trim() === product?.title;
 
-  // Every close path goes through here so the typed confirmation and the
+  // The parent keys this dialog by product id, so changing products or closing
+  // remounts it with fresh local state. Every close path also goes through
+  // here so the typed confirmation and the
   // archive confirmation step can never leak into the next product/dialog.
   const handleOpenChange = (next: boolean) => {
     if (!next) {
@@ -61,50 +64,63 @@ export function ProductDeleteDialog({
   };
 
   const handleDelete = async () => {
-    if (!product || !confirmMatches) return;
-    const result = await deleteMutation.mutateAsync({
-      productId: product.id,
-      confirmTitle: confirmTitle.trim(),
-    });
+    if (!product || !confirmMatches || deleteMutation.isPending) return;
+    try {
+      const result = await deleteMutation.mutateAsync({
+        productId: product.id,
+        confirmTitle: confirmTitle.trim(),
+      });
 
-    if (result.ok) {
-      toast.success(`"${product.title}" was permanently deleted.`);
-      handleOpenChange(false);
-      return;
+      if (result.ok) {
+        toast.success(`"${product.title}" was permanently deleted.`);
+        handleOpenChange(false);
+        return;
+      }
+
+      if (result.code === 'VALIDATION_ERROR' && result.message.includes('blocked')) {
+        // A new dependency appeared between the eligibility check and the
+        // delete (for example a checkout completed). Never convert this into
+        // another action — surface it and refresh the report.
+        toast.error('Deletion is no longer possible', { description: result.message });
+        void eligibilityQuery.refetch();
+        return;
+      }
+
+      toast.error('Deletion failed', { description: result.message });
+    } catch (error) {
+      toast.error('Deletion failed', {
+        description: error instanceof Error ? error.message : 'Unable to reach the Admin API.',
+      });
     }
-
-    if (result.code === 'VALIDATION_ERROR' && result.message.includes('blocked')) {
-      // A new dependency appeared between the eligibility check and the
-      // delete (for example a checkout completed). Never convert this into
-      // another action — surface it and refresh the report.
-      toast.error('Deletion is no longer possible', { description: result.message });
-      void eligibilityQuery.refetch();
-      return;
-    }
-
-    toast.error('Deletion failed', { description: result.message });
   };
 
   const handleArchive = async () => {
-    if (!product || isAlreadyArchived) return;
-    const result = await archiveMutation.mutateAsync({ productId: product.id });
+    if (!product || isAlreadyArchived || archiveMutation.isPending) return;
+    try {
+      const result = await archiveMutation.mutateAsync({ productId: product.id });
 
-    if (result.ok) {
-      toast.success(
-        result.data?.alreadyArchived
-          ? 'Product was already archived'
-          : 'Product archived',
-        {
-          description:
-            'It is now hidden from the buyer catalog. Orders, refunds and stock history stay intact.',
-        }
-      );
-      handleOpenChange(false);
-      return;
+      if (result.ok) {
+        toast.success(
+          result.data?.alreadyArchived
+            ? 'Product was already archived'
+            : 'Product archived',
+          {
+            description:
+              'It is now hidden from the buyer catalog. Orders, refunds and stock history stay intact.',
+          }
+        );
+        handleOpenChange(false);
+        return;
+      }
+
+      setConfirmingArchive(false);
+      toast.error('Archive failed', { description: result.message });
+    } catch (error) {
+      setConfirmingArchive(false);
+      toast.error('Archive failed', {
+        description: error instanceof Error ? error.message : 'Unable to reach the Admin API.',
+      });
     }
-
-    setConfirmingArchive(false);
-    toast.error('Archive failed', { description: result.message });
   };
 
   return (
@@ -125,6 +141,9 @@ export function ProductDeleteDialog({
         ) : eligibilityQuery.isError || !eligibility ? (
           <div className="py-6 text-center text-sm text-muted-foreground">
             <p>Could not load the dependency report.</p>
+            {eligibilityQuery.error instanceof Error && eligibilityQuery.error.message ? (
+              <p className="mt-1 text-xs">{eligibilityQuery.error.message}</p>
+            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -145,12 +164,12 @@ export function ProductDeleteDialog({
               <div>
                 <span className="text-muted-foreground">Status:</span>{' '}
                 <span className="capitalize text-foreground">
-                  {product.status.replace(/_/g, ' ')}
+                  {(product.status ?? '').replace(/_/g, ' ') || 'unknown'}
                 </span>
               </div>
               <div>
                 <span className="text-muted-foreground">Category:</span>{' '}
-                <span className="text-foreground">{product.categoryName}</span>
+                <span className="text-foreground">{product.categoryName ?? 'Uncategorized'}</span>
               </div>
               <div>
                 <span className="text-muted-foreground">Price:</span>{' '}
@@ -161,10 +180,11 @@ export function ProductDeleteDialog({
               <div className="sm:col-span-2">
                 <span className="text-muted-foreground">References:</span>{' '}
                 <span className="text-foreground">
-                  {eligibility.orderItemCount} order item(s), {eligibility.activeJobCount} active
-                  fulfillment job(s), {eligibility.vaultItemCount} legacy vault row(s),{' '}
-                  {eligibility.syncSourceCount} sheet sync source(s),{' '}
-                  {eligibility.stockAdjustmentCount} stock adjustment(s)
+                  {eligibility.orderItemCount ?? 0} order item(s),{' '}
+                  {eligibility.activeJobCount ?? 0} active fulfillment job(s),{' '}
+                  {eligibility.vaultItemCount ?? 0} legacy vault row(s),{' '}
+                  {eligibility.syncSourceCount ?? 0} sheet sync source(s),{' '}
+                  {eligibility.stockAdjustmentCount ?? 0} stock adjustment(s)
                 </span>
               </div>
             </div>
@@ -198,13 +218,13 @@ export function ProductDeleteDialog({
               </div>
             ) : (
               <div className="space-y-3">
-                {eligibility.blockers.length === 0 && !isAlreadyArchived ? (
+                {blockers.length === 0 && !isAlreadyArchived ? (
                   <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground">
                     Permanent deletion is not available for this product.
                   </p>
                 ) : null}
                 <div className="space-y-2">
-                  {eligibility.blockers.map((blocker) => (
+                  {blockers.map((blocker) => (
                     <p
                       key={blocker.code}
                       className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground"
@@ -254,7 +274,7 @@ export function ProductDeleteDialog({
               {deleteMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               Delete Permanently
             </Button>
-          ) : isAlreadyArchived ? null : confirmingArchive ? (
+          ) : !eligibility || isAlreadyArchived ? null : confirmingArchive ? (
             <Button
               type="button"
               onClick={() => void handleArchive()}
